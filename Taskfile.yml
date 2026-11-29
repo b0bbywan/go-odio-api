@@ -326,8 +326,40 @@ tasks:
         rm -f "$tmpfile"
       - echo "✓ .rpm aarch64 ready in dist/"
 
+  package:arch:linux-amd64:
+    desc: Build Arch Linux package for x86_64
+    deps: [build:linux-amd64]
+    env:
+      VERSION: "{{.PKG_VERSION}}"
+      NFPM_ARCH: amd64
+      BINARY_PATH: dist/odio-api-linux-amd64
+    cmds:
+      - mkdir -p dist
+      - |
+        tmpfile=$(mktemp --suffix=.yaml)
+        envsubst < nfpm.yaml > "$tmpfile"
+        nfpm package --config "$tmpfile" --packager archlinux --target dist/
+        rm -f "$tmpfile"
+      - echo "✓ .pkg.tar.zst x86_64 ready in dist/"
+
+  package:arch:linux-arm64:
+    desc: Build Arch Linux package for aarch64
+    deps: [build:linux-arm64]
+    env:
+      VERSION: "{{.PKG_VERSION}}"
+      NFPM_ARCH: arm64
+      BINARY_PATH: dist/odio-api-linux-arm64
+    cmds:
+      - mkdir -p dist
+      - |
+        tmpfile=$(mktemp --suffix=.yaml)
+        envsubst < nfpm.yaml > "$tmpfile"
+        nfpm package --config "$tmpfile" --packager archlinux --target dist/
+        rm -f "$tmpfile"
+      - echo "✓ .pkg.tar.zst aarch64 ready in dist/"
+
   package:all:
-    desc: Build all deb and rpm packages for all architectures
+    desc: Build all deb, rpm and Arch packages for all architectures
     deps:
       - package:deb:linux-amd64
       - package:deb:linux-armhf
@@ -337,6 +369,8 @@ tasks:
       - package:rpm:linux-armhf
       - package:rpm:linux-armv7hf
       - package:rpm:linux-arm64
+      - package:arch:linux-amd64
+      - package:arch:linux-arm64
 
   docker:build:
     desc: Build Docker image for local architecture
