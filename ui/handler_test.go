@@ -155,6 +155,37 @@ func TestSectionTemplates(t *testing.T) {
 	}
 }
 
+// TestVolumeSliderHitArea asserts every volume range input is wrapped in the
+// .volume-hit area that gives it the enlarged click zone.
+func TestVolumeSliderHitArea(t *testing.T) {
+	tmpl := LoadTemplates()
+	data := &AudioData{
+		Kind: "pipewire",
+		DefaultSink: &AudioOutput{
+			Name:        "test-sink",
+			Description: "Test Sink",
+			Volume:      0.5,
+			Default:     true,
+		},
+		Clients: []AudioClient{},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", data); err != nil {
+		t.Fatalf("Failed to execute section-pulseaudio: %v", err)
+	}
+	out := buf.String()
+
+	sliders := strings.Count(out, `class="volume-slider"`)
+	wrappers := strings.Count(out, `<div class="volume-hit flex-1">`)
+	if sliders == 0 {
+		t.Fatal("audio section rendered no volume slider")
+	}
+	if wrappers != sliders {
+		t.Errorf("got %d volume sliders but %d .volume-hit wrappers", sliders, wrappers)
+	}
+}
+
 // TestUpgradeBadgeTemplate asserts the badge label per state and that the
 // last-check time is surfaced in the tooltip; every state is a re-check button.
 func TestUpgradeBadgeTemplate(t *testing.T) {

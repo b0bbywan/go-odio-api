@@ -462,3 +462,101 @@ function optimisticToggleMuteMpris(button) {
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
+
+// ── Volume sliders ──────────────────────────────────────────────────────────
+
+// A native range input stops dragging once the pointer leaves its track, and
+// an SSE swap of the section recreates the input, which also cancels the drag.
+// So a volume drag takes over the pointer: it is captured and only its
+// horizontal position sets the value, whatever the vertical movement.
+const THUMB_PX = 14; // thumb width, must match input.css
+// After a change, the value the user set is held for this long: SSE events for
+// state that was already on its way must not overwrite it (they made the
+// slider flip back and forth before the server's value settled).
+const VOLUME_HOLD_MS = 1500;
+let draggingVolume = null;
+let lastVolumeSlider = null;
+let lastVolumeInput = 0;
+// Sections whose SSE swap was held back, re-fetched once the hold is over.
+const deferredSwaps = new Set();
+let refreshTimer = null;
+
+function setVolumeFromPointer(slider, clientX) {
+	const rect = slider.getBoundingClientRect();
+	const ratio = (clientX - rect.left - THUMB_PX / 2) / (rect.width - THUMB_PX);
+	const value = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+	if (String(value) === slider.value) return;
+	slider.value = value;
+	// htmx listens to input events: this sends the POST (debounced by hx-trigger).
+	slider.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+document.addEventListener('pointerdown', function(e) {
+	if (e.button !== 0 || !e.target.closest) return;
+	const hit = e.target.closest('.volume-hit');
+	if (!hit) return;
+	const slider = hit.querySelector('input.volume-slider');
+	if (!slider) return;
+	e.preventDefault(); // no native drag, so no stop when leaving the track
+	slider.focus({ preventScroll: true });
+	draggingVolume = slider;
+	lastVolumeSlider = slider;
+	lastVolumeInput = Date.now();
+	slider.setPointerCapture(e.pointerId);
+	setVolumeFromPointer(slider, e.clientX);
+});
+
+document.addEventListener('pointermove', function(e) {
+	if (draggingVolume) setVolumeFromPointer(draggingVolume, e.clientX);
+});
+
+// Any change, keyboard included, starts the hold.
+document.addEventListener('input', function(e) {
+	if (e.target.matches && e.target.matches('input.volume-slider')) {
+		lastVolumeSlider = e.target;
+		lastVolumeInput = Date.now();
+	}
+});
+
+// Re-fetches the held sections once no drag is in progress and the hold is over.
+// Re-fetching after the hold gives the server's real state, not a stale event.
+function refreshDeferredSwaps() {
+	if (refreshTimer) clearTimeout(refreshTimer);
+	refreshTimer = null;
+	if (draggingVolume || !deferredSwaps.size) return;
+	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
+	refreshTimer = setTimeout(function() {
+		refreshTimer = null;
+		if (draggingVolume) return;
+		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
+		deferredSwaps.forEach(function(el) {
+			const name = el.getAttribute('sse-swap') || '';
+			if (!name.startsWith('section-')) return;
+			htmx.ajax('GET', '/ui/sections/' + name.slice('section-'.length),
+				{source: el, target: el, swap: 'innerHTML'});
+		});
+		deferredSwaps.clear();
+	}, wait + 50);
+}
+
+function endVolumeDrag() {
+	if (!draggingVolume) return;
+	draggingVolume = null;
+	refreshDeferredSwaps();
+}
+document.addEventListener('pointerup', endVolumeDrag);
+document.addEventListener('pointercancel', endVolumeDrag);
+
+// Hold back an SSE swap that would replace a volume slider during a drag or
+// within the hold after a change.
+document.addEventListener('htmx:sseBeforeMessage', function(e) {
+	const elt = e.detail.elt;
+	if (!elt) return;
+	const dragged = draggingVolume && elt.contains(draggingVolume);
+	const held = Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider);
+	if (dragged || held) {
+		deferredSwaps.add(elt);
+		e.preventDefault();
+		refreshDeferredSwaps();
+	}
+});

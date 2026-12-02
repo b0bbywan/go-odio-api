@@ -147,6 +147,22 @@ button.htmx-request {
 	border-radius: 2px;
 }
 
+/* Volume sliders sit in a 24px hit area (.volume-hit), so the click zone
+   reaches above and below the thumb. The bar keeps its original 4px height,
+   centred in that area. Pointer handling lives in odio.js. */
+.volume-hit {
+	position: relative;
+	height: 24px;
+	cursor: pointer;
+	touch-action: none;
+}
+
+.volume-hit .volume-slider {
+	position: absolute;
+	top: 10px;
+	left: 0;
+}
+
 /* Forest theme: highlight playing state with leaf green */
 .status-badge-playing {
 	background-color: rgba(74, 124, 89, 0.2);
