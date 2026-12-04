@@ -155,9 +155,9 @@ func TestSectionTemplates(t *testing.T) {
 	}
 }
 
-// TestVolumeSliderHitArea asserts every volume range input is wrapped in the
-// .volume-hit area that gives it the enlarged click zone.
-func TestVolumeSliderHitArea(t *testing.T) {
+// TestVolumeSliderFill asserts every volume range input carries its --fill
+// value, which the bar uses to paint the filled part.
+func TestVolumeSliderFill(t *testing.T) {
 	tmpl := LoadTemplates()
 	data := &AudioData{
 		Kind: "pipewire",
@@ -176,13 +176,13 @@ func TestVolumeSliderHitArea(t *testing.T) {
 	}
 	out := buf.String()
 
-	sliders := strings.Count(out, `class="volume-slider"`)
-	wrappers := strings.Count(out, `<div class="volume-hit flex-1">`)
+	sliders := strings.Count(out, `class="volume-slider flex-1"`)
+	filled := strings.Count(out, `style="--fill: 50%"`)
 	if sliders == 0 {
 		t.Fatal("audio section rendered no volume slider")
 	}
-	if wrappers != sliders {
-		t.Errorf("got %d volume sliders but %d .volume-hit wrappers", sliders, wrappers)
+	if filled != sliders {
+		t.Errorf("got %d volume sliders but %d with --fill", sliders, filled)
 	}
 }
 

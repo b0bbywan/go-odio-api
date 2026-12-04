@@ -459,13 +459,13 @@ function optimisticToggleMuteMpris(button) {
 		slider.value = 0;
 		button.dataset.targetVolume = 0;
 	}
+	setVolumeFill(slider);
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
 
 // ── Volume sliders ──────────────────────────────────────────────────────────
 
-const THUMB_PX = 14; // thumb width, must match input.css
 // After a change, the value the user set is held for this long: SSE events for
 // state that was already on its way must not overwrite it (they made the
 // slider flip back and forth before the server's value settled).
@@ -478,28 +478,10 @@ let refreshTimer = null;
 // The volume bar currently held down, if any.
 let pressedVolume = null;
 
-function setVolumeFromPointer(slider, clientX) {
-	const rect = slider.getBoundingClientRect();
-	const ratio = (clientX - rect.left - THUMB_PX / 2) / (rect.width - THUMB_PX);
-	const value = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
-	if (String(value) === slider.value) return;
-	slider.value = value;
-	// htmx listens to input events: this sends the POST (debounced by hx-trigger).
-	slider.dispatchEvent(new Event('input', { bubbles: true }));
+// Fills the bar up to the value (WebKit; Firefox fills through its own progress).
+function setVolumeFill(slider) {
+	slider.style.setProperty('--fill', slider.value + '%');
 }
-
-// The click zone around the bar (.volume-hit, outside the input) sets the value
-// at the clicked position. Drags on the bar itself stay native.
-document.addEventListener('pointerdown', function(e) {
-	if (e.button !== 0 || !e.target.closest) return;
-	const hit = e.target.closest('.volume-hit');
-	if (!hit || e.target.closest('input.volume-slider')) return;
-	const slider = hit.querySelector('input.volume-slider');
-	if (!slider) return;
-	e.preventDefault();
-	slider.focus({ preventScroll: true });
-	setVolumeFromPointer(slider, e.clientX);
-});
 
 // While the button is down on a volume bar, its SSE swaps are held too: a swap
 // replaces the input and cancels the native drag. On release the hold restarts.
@@ -524,6 +506,7 @@ document.addEventListener('pointercancel', releaseVolume);
 // Any change, keyboard included, starts the hold.
 document.addEventListener('input', function(e) {
 	if (e.target.matches && e.target.matches('input.volume-slider')) {
+		setVolumeFill(e.target);
 		lastVolumeSlider = e.target;
 		lastVolumeInput = Date.now();
 	}

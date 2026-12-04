@@ -34,12 +34,12 @@
 	{{ else }}
 	<span class="text-zinc-400">{{ template "icon-volume" }}</span>
 	{{ end }}
-	<div class="volume-hit flex-1">
-	<input type="range"
-	       class="volume-slider"
+		<input type="range"
+	       class="volume-slider flex-1"
 	       min="0"
 	       max="100"
 	       value="{{ printf "%.0f" (mul .Volume 100) }}"
+	       style="--fill: {{ printf "%.0f" (mul .Volume 100) }}%"
 	       hx-ext="json-enc"
 	       {{ if eq .Type "mpris" }}hx-post="/players/{{ .Target }}/volume"
 	       {{ else if eq .Type "audio-server" }}hx-post="/audio/server/volume"
@@ -48,6 +48,5 @@
 	       hx-swap="none"
 	       hx-vals='js:{volume: parseInt(this.value) / 100}'
 	       title="{{ if .Title }}{{ .Title }}{{ else }}Volume{{ end }}">
-	</div>
 </div>
 {{ end }}
