@@ -155,6 +155,42 @@ func TestSectionTemplates(t *testing.T) {
 	}
 }
 
+// TestVolumeSliderFill asserts every volume range input carries its --fill
+// value, which the bar uses to paint the filled part.
+func TestVolumeSliderFill(t *testing.T) {
+	tmpl := LoadTemplates()
+	data := &AudioData{
+		Kind: "pipewire",
+		DefaultSink: &AudioOutput{
+			Name:        "test-sink",
+			Description: "Test Sink",
+			Volume:      0.5,
+			Default:     true,
+		},
+		Clients: []AudioClient{
+			{Index: 1, Name: "client", Application: "app", Volume: 0.3},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", data); err != nil {
+		t.Fatalf("Failed to execute section-pulseaudio: %v", err)
+	}
+	out := buf.String()
+
+	// One slider for the master, one for the client.
+	sliders := strings.Count(out, `class="volume-slider flex-1"`)
+	if sliders != 2 {
+		t.Fatalf("got %d volume sliders, want 2 (master and one client)", sliders)
+	}
+	if filled := strings.Count(out, "--fill: "); filled != sliders {
+		t.Errorf("got %d volume sliders but %d with --fill", sliders, filled)
+	}
+	if !strings.Contains(out, `style="--fill: 30%"`) {
+		t.Error("client slider does not carry its own --fill value")
+	}
+}
+
 // TestUpgradeBadgeTemplate asserts the badge label per state and that the
 // last-check time is surfaced in the tooltip; every state is a re-check button.
 func TestUpgradeBadgeTemplate(t *testing.T) {

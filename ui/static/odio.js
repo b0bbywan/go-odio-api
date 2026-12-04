@@ -459,6 +459,95 @@ function optimisticToggleMuteMpris(button) {
 		slider.value = 0;
 		button.dataset.targetVolume = 0;
 	}
+	setVolumeFill(slider);
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
+
+// ── Volume sliders ──────────────────────────────────────────────────────────
+
+// After a change, the value the user set is held for this long: SSE events for
+// state that was already on its way must not overwrite it (they made the
+// slider flip back and forth before the server's value settled).
+const VOLUME_HOLD_MS = 1500;
+let lastVolumeSlider = null;
+let lastVolumeInput = 0;
+// Sections whose SSE swap was held back, re-fetched once the hold is over.
+const deferredSwaps = new Set();
+let refreshTimer = null;
+// The volume bar currently held down, if any.
+let pressedVolume = null;
+
+// Fills the bar up to the value (WebKit; Firefox fills through its own progress).
+function setVolumeFill(slider) {
+	slider.style.setProperty('--fill', slider.value + '%');
+}
+
+// While the button is down on a volume bar, its SSE swaps are held too: a swap
+// replaces the input and cancels the native drag. On release the hold restarts.
+document.addEventListener('pointerdown', function(e) {
+	if (e.button !== 0 || !e.target.closest) return;
+	const slider = e.target.closest('input.volume-slider');
+	if (!slider) return;
+	pressedVolume = slider;
+	lastVolumeSlider = slider;
+	lastVolumeInput = Date.now();
+});
+
+function releaseVolume() {
+	if (!pressedVolume) return;
+	pressedVolume = null;
+	lastVolumeInput = Date.now();
+	refreshDeferredSwaps();
+}
+document.addEventListener('pointerup', releaseVolume);
+document.addEventListener('pointercancel', releaseVolume);
+// Alt-tab or a notification during a press: no pointerup reaches the page.
+window.addEventListener('blur', releaseVolume);
+
+// Any change, keyboard included, starts the hold.
+document.addEventListener('input', function(e) {
+	if (e.target.matches && e.target.matches('input.volume-slider')) {
+		setVolumeFill(e.target);
+		lastVolumeSlider = e.target;
+		lastVolumeInput = Date.now();
+	}
+});
+
+// Re-fetches the held sections once no drag is in progress and the hold is over.
+// Re-fetching after the hold gives the server's real state, not a stale event.
+function refreshDeferredSwaps() {
+	if (refreshTimer) clearTimeout(refreshTimer);
+	refreshTimer = null;
+	if (!deferredSwaps.size) return;
+	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
+	refreshTimer = setTimeout(function() {
+		refreshTimer = null;
+		if (pressedVolume) return; // released later: releaseVolume refreshes
+		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
+		// Same guards as the reconnect path: keep <details> state, and leave a
+		// section alone while its sink dropdown is open.
+		captureDetailsState();
+		deferredSwaps.forEach(function(el) {
+			const name = el.getAttribute('sse-swap') || '';
+			if (!name.startsWith('section-')) return;
+			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return;
+			htmx.ajax('GET', '/ui/sections/' + name.slice('section-'.length),
+				{source: el, target: el, swap: 'innerHTML'});
+		});
+		deferredSwaps.clear();
+	}, wait + 50);
+}
+
+// Hold back an SSE swap that would replace the volume slider just changed.
+document.addEventListener('htmx:sseBeforeMessage', function(e) {
+	const elt = e.detail.elt;
+	if (!elt) return;
+	const held = (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider))
+		|| (pressedVolume && elt.contains(pressedVolume));
+	if (held) {
+		deferredSwaps.add(elt);
+		e.preventDefault();
+		refreshDeferredSwaps();
+	}
+});

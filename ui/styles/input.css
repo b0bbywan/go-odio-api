@@ -147,6 +147,48 @@ button.htmx-request {
 	border-radius: 2px;
 }
 
+/* Volume sliders: the input itself is the 24px click zone, above and below the
+   thumb. The bar (4px, centred) is drawn here so it keeps the look it had as a
+   4px input: no native track, same colours. --fill (set on the input) drives
+   the filled part in WebKit; Firefox fills through its progress pseudo-element. */
+.volume-slider {
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	appearance: none;
+	height: 24px;
+	background: transparent;
+	border: 0;
+	margin: 0;
+	cursor: pointer;
+	/* horizontal drags stay ours; a vertical swipe still scrolls the page */
+	touch-action: pan-y;
+}
+
+.volume-slider::-webkit-slider-runnable-track {
+	box-sizing: border-box;
+	height: 4px;
+	border: 1px solid #868787;
+	border-radius: 2px;
+	background: linear-gradient(to right, #c8963a var(--fill, 0%), transparent var(--fill, 0%)), #3d3e3d;
+}
+
+.volume-slider::-webkit-slider-thumb {
+	margin-top: -6px;
+}
+
+.volume-slider::-moz-range-track {
+	height: 4px;
+	border: 0;
+	border-radius: 0;
+	background: #243629;
+}
+
+.volume-slider::-moz-range-progress {
+	height: 4px;
+	border: 0;
+	background: #c8963a;
+}
+
 /* Forest theme: highlight playing state with leaf green */
 .status-badge-playing {
 	background-color: rgba(74, 124, 89, 0.2);
