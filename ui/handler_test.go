@@ -167,7 +167,9 @@ func TestVolumeSliderFill(t *testing.T) {
 			Volume:      0.5,
 			Default:     true,
 		},
-		Clients: []AudioClient{},
+		Clients: []AudioClient{
+			{Index: 1, Name: "client", Application: "app", Volume: 0.3},
+		},
 	}
 
 	var buf bytes.Buffer
@@ -176,13 +178,16 @@ func TestVolumeSliderFill(t *testing.T) {
 	}
 	out := buf.String()
 
+	// One slider for the master, one for the client.
 	sliders := strings.Count(out, `class="volume-slider flex-1"`)
-	filled := strings.Count(out, `style="--fill: 50%"`)
-	if sliders == 0 {
-		t.Fatal("audio section rendered no volume slider")
+	if sliders != 2 {
+		t.Fatalf("got %d volume sliders, want 2 (master and one client)", sliders)
 	}
-	if filled != sliders {
+	if filled := strings.Count(out, "--fill: "); filled != sliders {
 		t.Errorf("got %d volume sliders but %d with --fill", sliders, filled)
+	}
+	if !strings.Contains(out, `style="--fill: 30%"`) {
+		t.Error("client slider does not carry its own --fill value")
 	}
 }
 

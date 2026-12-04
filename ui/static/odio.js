@@ -502,6 +502,8 @@ function releaseVolume() {
 }
 document.addEventListener('pointerup', releaseVolume);
 document.addEventListener('pointercancel', releaseVolume);
+// Alt-tab or a notification during a press: no pointerup reaches the page.
+window.addEventListener('blur', releaseVolume);
 
 // Any change, keyboard included, starts the hold.
 document.addEventListener('input', function(e) {
@@ -523,9 +525,13 @@ function refreshDeferredSwaps() {
 		refreshTimer = null;
 		if (pressedVolume) return; // released later: releaseVolume refreshes
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
+		// Same guards as the reconnect path: keep <details> state, and leave a
+		// section alone while its sink dropdown is open.
+		captureDetailsState();
 		deferredSwaps.forEach(function(el) {
 			const name = el.getAttribute('sse-swap') || '';
 			if (!name.startsWith('section-')) return;
+			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return;
 			htmx.ajax('GET', '/ui/sections/' + name.slice('section-'.length),
 				{source: el, target: el, swap: 'innerHTML'});
 		});
