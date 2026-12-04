@@ -475,6 +475,8 @@ let lastVolumeInput = 0;
 // Sections whose SSE swap was held back, re-fetched once the hold is over.
 const deferredSwaps = new Set();
 let refreshTimer = null;
+// The volume bar currently held down, if any.
+let pressedVolume = null;
 
 function setVolumeFromPointer(slider, clientX) {
 	const rect = slider.getBoundingClientRect();
@@ -499,6 +501,26 @@ document.addEventListener('pointerdown', function(e) {
 	setVolumeFromPointer(slider, e.clientX);
 });
 
+// While the button is down on a volume bar, its SSE swaps are held too: a swap
+// replaces the input and cancels the native drag. On release the hold restarts.
+document.addEventListener('pointerdown', function(e) {
+	if (e.button !== 0 || !e.target.closest) return;
+	const slider = e.target.closest('input.volume-slider');
+	if (!slider) return;
+	pressedVolume = slider;
+	lastVolumeSlider = slider;
+	lastVolumeInput = Date.now();
+});
+
+function releaseVolume() {
+	if (!pressedVolume) return;
+	pressedVolume = null;
+	lastVolumeInput = Date.now();
+	refreshDeferredSwaps();
+}
+document.addEventListener('pointerup', releaseVolume);
+document.addEventListener('pointercancel', releaseVolume);
+
 // Any change, keyboard included, starts the hold.
 document.addEventListener('input', function(e) {
 	if (e.target.matches && e.target.matches('input.volume-slider')) {
@@ -516,6 +538,7 @@ function refreshDeferredSwaps() {
 	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
 	refreshTimer = setTimeout(function() {
 		refreshTimer = null;
+		if (pressedVolume) return; // released later: releaseVolume refreshes
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
 		deferredSwaps.forEach(function(el) {
 			const name = el.getAttribute('sse-swap') || '';
@@ -531,7 +554,8 @@ function refreshDeferredSwaps() {
 document.addEventListener('htmx:sseBeforeMessage', function(e) {
 	const elt = e.detail.elt;
 	if (!elt) return;
-	const held = Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider);
+	const held = (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider))
+		|| (pressedVolume && elt.contains(pressedVolume));
 	if (held) {
 		deferredSwaps.add(elt);
 		e.preventDefault();
