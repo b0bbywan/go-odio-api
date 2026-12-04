@@ -465,16 +465,11 @@ const revertMuteMpris = optimisticToggleMuteMpris;
 
 // ── Volume sliders ──────────────────────────────────────────────────────────
 
-// A native range input stops dragging once the pointer leaves its track, and
-// an SSE swap of the section recreates the input, which also cancels the drag.
-// So a volume drag takes over the pointer: it is captured and only its
-// horizontal position sets the value, whatever the vertical movement.
 const THUMB_PX = 14; // thumb width, must match input.css
 // After a change, the value the user set is held for this long: SSE events for
 // state that was already on its way must not overwrite it (they made the
 // slider flip back and forth before the server's value settled).
 const VOLUME_HOLD_MS = 1500;
-let draggingVolume = null;
 let lastVolumeSlider = null;
 let lastVolumeInput = 0;
 // Sections whose SSE swap was held back, re-fetched once the hold is over.
@@ -491,23 +486,17 @@ function setVolumeFromPointer(slider, clientX) {
 	slider.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// The click zone around the bar (.volume-hit, outside the input) sets the value
+// at the clicked position. Drags on the bar itself stay native.
 document.addEventListener('pointerdown', function(e) {
 	if (e.button !== 0 || !e.target.closest) return;
 	const hit = e.target.closest('.volume-hit');
-	if (!hit) return;
+	if (!hit || e.target.closest('input.volume-slider')) return;
 	const slider = hit.querySelector('input.volume-slider');
 	if (!slider) return;
-	e.preventDefault(); // no native drag, so no stop when leaving the track
+	e.preventDefault();
 	slider.focus({ preventScroll: true });
-	draggingVolume = slider;
-	lastVolumeSlider = slider;
-	lastVolumeInput = Date.now();
-	slider.setPointerCapture(e.pointerId);
 	setVolumeFromPointer(slider, e.clientX);
-});
-
-document.addEventListener('pointermove', function(e) {
-	if (draggingVolume) setVolumeFromPointer(draggingVolume, e.clientX);
 });
 
 // Any change, keyboard included, starts the hold.
@@ -523,11 +512,10 @@ document.addEventListener('input', function(e) {
 function refreshDeferredSwaps() {
 	if (refreshTimer) clearTimeout(refreshTimer);
 	refreshTimer = null;
-	if (draggingVolume || !deferredSwaps.size) return;
+	if (!deferredSwaps.size) return;
 	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
 	refreshTimer = setTimeout(function() {
 		refreshTimer = null;
-		if (draggingVolume) return;
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
 		deferredSwaps.forEach(function(el) {
 			const name = el.getAttribute('sse-swap') || '';
@@ -539,22 +527,12 @@ function refreshDeferredSwaps() {
 	}, wait + 50);
 }
 
-function endVolumeDrag() {
-	if (!draggingVolume) return;
-	draggingVolume = null;
-	refreshDeferredSwaps();
-}
-document.addEventListener('pointerup', endVolumeDrag);
-document.addEventListener('pointercancel', endVolumeDrag);
-
-// Hold back an SSE swap that would replace a volume slider during a drag or
-// within the hold after a change.
+// Hold back an SSE swap that would replace the volume slider just changed.
 document.addEventListener('htmx:sseBeforeMessage', function(e) {
 	const elt = e.detail.elt;
 	if (!elt) return;
-	const dragged = draggingVolume && elt.contains(draggingVolume);
 	const held = Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider);
-	if (dragged || held) {
+	if (held) {
 		deferredSwaps.add(elt);
 		e.preventDefault();
 		refreshDeferredSwaps();
