@@ -366,23 +366,6 @@ document.addEventListener('htmx:afterSwap', function(e) {
 	});
 });
 
-// SSE only streams changes: after a reconnect (odio-api restart), re-fetch each
-// section so what was pushed while disconnected isn't lost.
-var sseDropped = false;
-document.addEventListener('htmx:sseError', function() { sseDropped = true; });
-document.addEventListener('htmx:sseOpen', function() {
-	if (!sseDropped) return;
-	sseDropped = false;
-	captureDetailsState();
-	document.querySelectorAll('[sse-swap^="section-"]').forEach(function(el) {
-		const name = el.getAttribute('sse-swap').slice('section-'.length);
-		if (name === 'power') return; // no /ui/sections/power route
-		if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return; // same guard as SSE swaps
-		// source=el so afterSwap sees an sse-swap element and restores <details>.
-		htmx.ajax('GET', '/ui/sections/' + name, {source: el, target: el, swap: 'innerHTML'});
-	});
-});
-
 // Open the bluetooth devices dropdown when a scan starts. The dropdown may not
 // exist yet (no devices), so we record the intent in detailsState — the same map
 // the preservation above uses — so it opens as soon as the first device renders,
@@ -520,8 +503,7 @@ function refreshDeferredSwaps() {
 		refreshTimer = null;
 		if (pressedVolume) return; // released later: releaseVolume refreshes
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
-		// Same guards as the reconnect path: keep <details> state, and leave a
-		// section alone while its sink dropdown is open.
+		// Keep <details> state, like an SSE swap.
 		captureDetailsState();
 		// A section whose sink dropdown is open stays deferred and is retried shortly.
 		const kept = [];
@@ -542,7 +524,7 @@ function refreshDeferredSwaps() {
 // deferred refresh may still be in flight when the user presses a bar again.
 document.addEventListener('htmx:beforeSwap', function(e) {
 	const tgt = e.detail.target;
-	// Section re-renders only (deferred refresh, reconnect), not the slider's own POST.
+	// The deferred refresh only, not the slider's own POST.
 	if (!tgt || !tgt.matches || !tgt.matches('[sse-swap^="section-"]')) return;
 	const held = (pressedVolume && tgt.contains(pressedVolume))
 		|| (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && tgt.contains(lastVolumeSlider));
