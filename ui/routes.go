@@ -20,14 +20,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// SSE event stream (HTML fragments)
 	mux.HandleFunc("GET /ui/events", h.SSEEvents)
 
-	// Section fragments (fallback / initial load)
-	mux.HandleFunc("/ui/sections/mpris", h.MPRISSection)
-	mux.HandleFunc("/ui/sections/audio", h.AudioSection)
-	mux.HandleFunc("/ui/sections/systemd", h.SystemdSection)
-	mux.HandleFunc("/ui/sections/bluetooth", h.BluetoothSection)
-	mux.HandleFunc("/ui/sections/upgrade", h.UpgradeSection)
-	mux.HandleFunc("/ui/sections/input", h.InputSection)
-
 	if h.adminSocket != "" {
 		// Only a hint: with socket activation the socket may appear later.
 		if _, err := os.Stat(h.adminSocket); err != nil {
