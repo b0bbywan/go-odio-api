@@ -213,8 +213,10 @@ function optimisticSeek(slider) {
 
 // Tick all seekers every 500 ms. Queries the live DOM each time so HTMX
 // section replacements are handled automatically without re-initialisation.
+// A seeker being dragged is left where the user holds it.
 function updatePositions() {
 	document.querySelectorAll('.seek-slider').forEach(slider => {
+		if (isSliderDragged(slider)) return;
 		const pos = Math.min(currentPos(slider), parseInt(slider.max));
 		slider.value = pos;
 		slider.previousElementSibling.textContent = fmtMicros(pos);
@@ -311,17 +313,81 @@ document.addEventListener('click', function(e) {
 	}
 });
 
+// ── Held sliders ────────────────────────────────────────────────────────────
+
+// A slider belongs to the user while they hold it: neither the seeker tick nor
+// a morph moves the thumb under their finger. It stays theirs for a short while
+// after they let go, and after a keyboard step: their change only comes back
+// rendered once the server has batched its events (200 ms) and the section has
+// made the trip, and a section rendered just before would put the old value
+// back in between. What the server rendered meanwhile is applied when it ends.
+const SLIDER_GRACE_MS = 500; // the 200 ms batch, plus render and network
+let draggedSlider = null;
+const sliderGrace = new WeakMap(); // slider → timer of its grace period
+const deniedValue = new WeakMap(); // slider → server value refused while held
+
+function isSliderDragged(el) {
+	return el === draggedSlider;
+}
+
+function isSliderHeld(el) {
+	return el === draggedSlider || sliderGrace.has(el);
+}
+
+function startSliderGrace(el) {
+	clearTimeout(sliderGrace.get(el));
+	sliderGrace.set(el, setTimeout(() => {
+		sliderGrace.delete(el);
+		if (el === draggedSlider) return;
+		if (deniedValue.has(el)) el.value = deniedValue.get(el);
+		deniedValue.delete(el);
+	}, SLIDER_GRACE_MS));
+}
+
+function isSlider(el) {
+	return el instanceof HTMLInputElement && el.type === 'range';
+}
+
+document.addEventListener('pointerdown', e => {
+	if (isSlider(e.target)) draggedSlider = e.target;
+}, true);
+
+function releaseSlider() {
+	if (!draggedSlider) return;
+	const el = draggedSlider;
+	draggedSlider = null;
+	startSliderGrace(el);
+}
+document.addEventListener('pointerup', releaseSlider, true);
+document.addEventListener('pointercancel', releaseSlider, true);
+// Alt-tab or a notification during a press: no pointerup reaches the page.
+window.addEventListener('blur', releaseSlider);
+
+// Keyboard steps never go through pointerdown.
+document.addEventListener('input', e => {
+	if (isSlider(e.target) && e.target !== draggedSlider) startSliderGrace(e.target);
+}, true);
+
 // ── SSE morph ───────────────────────────────────────────────────────────────
 
 // Attributes the user changes client-side: the morph must not reset them.
 const CLIENT_OWNED = {
 	open: el => el.tagName === 'DETAILS',
 	'data-view': el => el.classList.contains('player-card'),
+	value: el => isSliderHeld(el),
 };
 
 Idiomorph.defaults.callbacks.beforeAttributeUpdated = function(name, el) {
 	const owned = CLIENT_OWNED[name];
 	if (owned && owned(el)) return false;
+};
+
+// The value a held slider was denied is applied once it is let go. Not for a
+// seeker: its value is worked out from its position, never taken as rendered.
+Idiomorph.defaults.callbacks.beforeNodeMorphed = function(el, to) {
+	if (isSliderHeld(el) && !el.classList.contains('seek-slider') && to.hasAttribute('value')) {
+		deniedValue.set(el, to.getAttribute('value'));
+	}
 };
 
 // Back to the cover when the tracklist no longer renders (< 2 tracks).
@@ -403,80 +469,3 @@ function optimisticToggleMuteMpris(button) {
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
-
-// ── Volume sliders ──────────────────────────────────────────────────────────
-
-// After a change, the value the user set is held for this long: SSE events for
-// state that was already on its way must not overwrite it (they made the
-// slider flip back and forth before the server's value settled).
-const VOLUME_HOLD_MS = 1500;
-let lastVolumeSlider = null;
-let lastVolumeInput = 0;
-// Sections whose SSE swap was held back, with the last HTML sent for each,
-// swapped in once the hold is over. An event renders the whole section, so the
-// last one is the server's state.
-const deferredSwaps = new Map();
-let refreshTimer = null;
-// The volume bar currently held down, if any.
-let pressedVolume = null;
-
-// While the button is down on a volume bar, its SSE swaps are held too: the
-// morph would put the thumb back on the server's value. On release the hold restarts.
-document.addEventListener('pointerdown', function(e) {
-	if (e.button !== 0 || !e.target.closest) return;
-	const slider = e.target.closest('input.volume-slider');
-	if (!slider) return;
-	pressedVolume = slider;
-	lastVolumeSlider = slider;
-	lastVolumeInput = Date.now();
-});
-
-function releaseVolume() {
-	if (!pressedVolume) return;
-	pressedVolume = null;
-	lastVolumeInput = Date.now();
-	refreshDeferredSwaps();
-}
-document.addEventListener('pointerup', releaseVolume);
-document.addEventListener('pointercancel', releaseVolume);
-// Alt-tab or a notification during a press: no pointerup reaches the page.
-window.addEventListener('blur', releaseVolume);
-
-// Any change, keyboard included, starts the hold.
-document.addEventListener('input', function(e) {
-	if (e.target.matches && e.target.matches('input.volume-slider')) {
-		lastVolumeSlider = e.target;
-		lastVolumeInput = Date.now();
-	}
-});
-
-// Swaps in the held sections once no drag is in progress and the hold is over.
-function refreshDeferredSwaps() {
-	if (refreshTimer) clearTimeout(refreshTimer);
-	refreshTimer = null;
-	if (!deferredSwaps.size) return;
-	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
-	refreshTimer = setTimeout(function() {
-		refreshTimer = null;
-		if (pressedVolume) return; // released later: releaseVolume refreshes
-		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
-		deferredSwaps.forEach(function(html, el) {
-			// The section's own swap style, as the SSE extension applies it.
-			htmx.swap(el, html, {swapStyle: el.getAttribute('hx-swap') || 'innerHTML'}, {contextElement: el});
-		});
-		deferredSwaps.clear();
-	}, wait + 50);
-}
-
-// Hold back an SSE swap that would reset the volume slider just changed.
-document.addEventListener('htmx:sseBeforeMessage', function(e) {
-	const elt = e.detail.elt;
-	if (!elt) return;
-	const held = (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider))
-		|| (pressedVolume && elt.contains(pressedVolume));
-	if (held) {
-		deferredSwaps.set(elt, e.detail.data);
-		e.preventDefault();
-		refreshDeferredSwaps();
-	}
-});
