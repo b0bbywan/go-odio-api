@@ -1577,3 +1577,23 @@ func TestOptimisticHandlersRunOnTrigger(t *testing.T) {
 		t.Fatal("no optimistic handler found in the templates")
 	}
 }
+
+// The volume an MPRIS player had before a mute is kept by the page, keyed by
+// player: rendered into the button it would be reset by every update, and the
+// unmute would then restore whatever the template says.
+func TestMprisMuteButtonNamesItsPlayer(t *testing.T) {
+	tmpl := LoadTemplates()
+	vol := 0.0
+	var buf bytes.Buffer
+	err := tmpl.ExecuteTemplate(&buf, "mpris-player", PlayerView{Name: "org.mpris.MediaPlayer2.mpd", Volume: &vol})
+	if err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, `data-player="org.mpris.MediaPlayer2.mpd"`) {
+		t.Errorf("mute button should name its player, got:\n%s", out)
+	}
+	if strings.Contains(out, "data-prev-volume") {
+		t.Errorf("the previous volume must not be rendered, got:\n%s", out)
+	}
+}
