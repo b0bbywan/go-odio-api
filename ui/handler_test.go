@@ -1458,6 +1458,59 @@ func TestServiceViewLabel(t *testing.T) {
 	}
 }
 
+// Every SSE target is morphed: an innerHTML swap replaces the nodes, and with
+// them a drag in progress, the scroll position and what the user folded.
+func TestSSETargetsAreMorphed(t *testing.T) {
+	targets := 0
+	err := fs.WalkDir(templatesFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := templatesFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, "sse-swap=") {
+				continue
+			}
+			targets++
+			if !strings.Contains(line, `hx-swap="morph:innerHTML"`) {
+				t.Errorf("%s:%d: sse-swap target without a morph swap: %s", path, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets == 0 {
+		t.Fatal("no sse-swap target found in the templates")
+	}
+}
+
+// The morph never touches the open attribute of a <details> that is already on
+// the page, so the server only decides how a new one is born: the device list
+// that a scan brings up starts open, any other starts folded.
+func TestBluetoothDevicesOpenWhileScanning(t *testing.T) {
+	tmpl := LoadTemplates()
+	for _, scanning := range []bool{true, false} {
+		view := &BluetoothView{
+			Powered:  true,
+			Scanning: scanning,
+			Devices:  []BluetoothDevice{{Address: "40:C1:F6:D4:67:88", Name: "JBL Go 3"}},
+		}
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, "section-bluetooth", view); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		got := strings.Contains(buf.String(), `<details id="bluetooth-devices" class="player-card" open>`)
+		if got != scanning {
+			t.Errorf("scanning=%v: device list open = %v", scanning, got)
+		}
+	}
+}
+
 // Idiomorph pairs old and new nodes by id: the rows of a list need one each, or
 // removing a row morphs every following row into its neighbour.
 func TestListRowsCarryIDs(t *testing.T) {

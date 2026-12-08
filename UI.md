@@ -98,10 +98,11 @@ https://github.com/user-attachments/assets/07e0f04e-8758-452e-9561-4984c1dee554
 
 ### How SSE live updates work
 
-The backend streams real-time events to the UI via Server-Sent Events (`/ui/events`). Each event maps to a UI section (Audio, MPRIS, Systemd, Bluetooth) and triggers a targeted `innerHTML` swap via the HTMX SSE extension.
+The backend streams real-time events to the UI via Server-Sent Events (`/ui/events`). Each event maps to a UI section (Audio, MPRIS, Systemd, Bluetooth) and is morphed into the page via the HTMX SSE and idiomorph extensions: only what changed is touched, so a slider being dragged or a scrolled list stay as they are.
 
 - **Debouncing**: events are batched in 200ms windows to avoid redundant renders when multiple properties change at once (e.g. track change + playback status + audio cork)
-- **Section state preservation**: collapsible `<details>` sections remember their open/closed state across swaps — folding a section keeps it folded even as updates arrive
+- **Section state preservation**: the open/closed state of collapsible `<details>` sections belongs to the page, not to the server — folding a section keeps it folded even as updates arrive
+- **Snapshot on connect**: every stream opens with the current state of each section, so nothing is missed while the page loads or after odio-api restarts
 - **Position handling**: MPRIS position updates (`player.position`) are emitted every 5s by a heartbeat that polls D-Bus for playing players. Between updates, the seek bar is interpolated client-side at 500ms intervals for smooth progress display
 - **Cover art cache-busting**: cover art URLs include the current track ID as a query parameter so the browser fetches the new image on track change
 - **Dropdown protection**: the audio sink dropdown blocks SSE swaps on its section while open, preventing loss of user selection mid-interaction
@@ -111,7 +112,7 @@ Position seekers may lag up to 5s behind external seeks (e.g. seeking directly i
 
 ### Stack
 
-- built-in UI: HTMX 2 + HTMX SSE extension + Tailwind + go:embed.
+- built-in UI: HTMX 2 + HTMX SSE extension + idiomorph + Tailwind + go:embed.
   Every static file is served directly by the api, no external access necessary.
 - [Progressive Web Application](https://github.com/b0bbywan/odio-pwa) Svelte + Vite + Vercel.
   Odio-UI are embedded as iframes

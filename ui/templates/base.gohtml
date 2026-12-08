@@ -15,12 +15,13 @@
 	<!-- HTMX -->
 	<script src="/ui/static/htmx.v2.0.8.min.js"></script>
 	<script src="/ui/static/htmx-sse.js"></script>
+	<script src="/ui/static/idiomorph-ext.v0.8.0.min.js"></script>
 	<script src="/ui/static/htmx-ext-json-enc.v2.0.2.js"></script>
 
 
 </head>
 
-<body class="min-h-screen bg-zinc-900 text-zinc-100" hx-ext="sse" sse-connect="/ui/events">
+<body class="min-h-screen bg-zinc-900 text-zinc-100" hx-ext="sse,morph" sse-connect="/ui/events">
 	<!-- Responsive sticky header -->
 	<header class="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur">
 		<div class="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-8">
@@ -40,7 +41,7 @@
 						{{ end }}
 					</div>
 					{{ if and .ServerInfo .ServerInfo.Backends.Upgrade }}
-					<div sse-swap="section-upgrade" hx-swap="innerHTML">
+					<div sse-swap="section-upgrade" hx-swap="morph:innerHTML">
 						{{ template "section-upgrade" .Upgrade }}
 					</div>
 					{{ end }}
@@ -83,7 +84,7 @@
 					   title="{{ .Admin }}">{{ template "icon-settings" }}</a>
 					{{ end }}
 					{{ if .ServerInfo.Power }}
-					<div class="flex items-center gap-1" sse-swap="section-power" hx-swap="innerHTML">
+					<div class="flex items-center gap-1" sse-swap="section-power" hx-swap="morph:innerHTML">
 						{{ template "section-power" .ServerInfo.Power }}
 					</div>
 					{{ end }}
@@ -109,7 +110,7 @@
 					<span class="inline-flex items-center gap-1 rounded-full bg-zinc-700/40 px-2 py-0.5 text-zinc-500 [&_svg]:h-3 [&_svg]:w-3">{{ template "icon-radio" }} zeroconf</span>
 					{{ end }}
 					{{ if .ServerInfo.Backends.Input }}
-					<span class="contents" sse-swap="section-input" hx-swap="innerHTML">{{ template "section-input" .Input }}</span>
+					<span class="contents" sse-swap="section-input" hx-swap="morph:innerHTML">{{ template "section-input" .Input }}</span>
 					{{ end }}
 				</div>
 				<div>

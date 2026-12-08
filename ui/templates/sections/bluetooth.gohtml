@@ -48,10 +48,11 @@
 
         {{ if .Devices }}
         {{/* <details> so the open state survives the frequent SSE re-renders
-             during a scan (preserved by odio.js), letting devices stream in live.
-             player-card stacks the summary above the list (service-card would
-             lay them side by side). */}}
-        <details id="bluetooth-devices" class="player-card">
+             during a scan (the morph leaves it alone), letting devices stream in
+             live. Born open when a scan brings the first device. player-card
+             stacks the summary above the list (service-card would lay them side
+             by side). */}}
+        <details id="bluetooth-devices" class="player-card"{{ if .Scanning }} open{{ end }}>
             <summary class="player-summary justify-between">
                 <span class="text-sm">Devices ({{ len .Devices }})</span>
                 <span class="player-toggle text-xs">▾</span>
