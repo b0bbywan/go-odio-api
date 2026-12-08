@@ -51,6 +51,10 @@ function goToPwa() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+	// Embedded (the PWA shows the UI in an iframe): no point promoting the PWA.
+	// An iframe also gets a localStorage of its own, so a dismissal made on the
+	// page opened directly would not be seen here.
+	if (window.self !== window.top) return;
 	if (localStorage.getItem(PWA_PROMO_DISMISSED) === '1') return;
 	const el = document.getElementById('pwa-promo');
 	if (el) el.style.display = 'flex';
