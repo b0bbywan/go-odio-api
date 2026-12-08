@@ -43,7 +43,7 @@
 	       {{ if eq .Type "mpris" }}hx-post="/players/{{ .Target }}/volume"
 	       {{ else if eq .Type "audio-server" }}hx-post="/audio/server/volume"
 	       {{ else if eq .Type "audio-client" }}hx-post="/audio/clients/{{ .Target }}/volume"
-	       {{ end }}hx-trigger="input changed delay:100ms"
+	       {{ end }}hx-trigger="change"
 	       hx-swap="none"
 	       hx-vals='js:{volume: parseInt(this.value) / 100}'
 	       title="{{ if .Title }}{{ .Title }}{{ else }}Volume{{ end }}">
