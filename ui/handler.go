@@ -266,6 +266,7 @@ func (h *Handler) InputSection(w http.ResponseWriter, r *http.Request) {
 type sseSection struct {
 	name    string
 	fetchFn func(h *Handler) (string, any, error)
+	enabled func(b Backends) bool // nil: never in the connect snapshot
 }
 
 func fetchMPRIS(h *Handler) (string, any, error) {
@@ -313,14 +314,27 @@ func fetchUpgradeRing(h *Handler) (string, any, error) {
 }
 
 var (
-	mprisSection       = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS}
-	audioSection       = &sseSection{name: "section-audio", fetchFn: fetchAudio}
-	systemdSection     = &sseSection{name: "section-systemd", fetchFn: fetchSystemd}
-	bluetoothSection   = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth}
-	upgradeSection     = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade}
+	mprisSection = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS,
+		enabled: func(b Backends) bool { return b.MPRIS }}
+	audioSection = &sseSection{name: "section-audio", fetchFn: fetchAudio,
+		enabled: func(b Backends) bool { return b.PulseAudio }}
+	systemdSection = &sseSection{name: "section-systemd", fetchFn: fetchSystemd,
+		enabled: func(b Backends) bool { return b.Systemd }}
+	bluetoothSection = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth,
+		enabled: func(b Backends) bool { return b.Bluetooth }}
+	upgradeSection = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade,
+		enabled: func(b Backends) bool { return b.Upgrade }}
 	upgradeRingSection = &sseSection{name: "upgrade-progress", fetchFn: fetchUpgradeRing}
-	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput}
-	powerSection       = &sseSection{name: "section-power", fetchFn: fetchPower}
+	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput,
+		enabled: func(b Backends) bool { return b.Input }}
+	powerSection = &sseSection{name: "section-power", fetchFn: fetchPower,
+		enabled: func(b Backends) bool { return b.Power }}
+
+	// Send order: a section before what it contains (upgrade-progress is in section-upgrade).
+	sseSections = []*sseSection{
+		bluetoothSection, audioSection, mprisSection, systemdSection,
+		upgradeSection, upgradeRingSection, inputSection, powerSection,
+	}
 
 	eventToSection = map[string]*sseSection{
 		events.TypePlayerUpdated:   mprisSection,
@@ -349,7 +363,8 @@ var (
 	}
 )
 
-// SSEEvents streams HTML section fragments as SSE events.
+// SSEEvents streams HTML section fragments as SSE events, opening with a snapshot
+// of the page's sections so what was emitted while disconnected is not lost.
 func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -361,19 +376,20 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	// Send headers now so EventSource opens (and re-fetches) without waiting for an event.
+	// Send headers now so EventSource opens without waiting for an event.
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	// Subscribe before the snapshot so no event is lost in between.
 	ch := h.broadcaster.Subscribe()
 	defer h.broadcaster.Unsubscribe(ch)
 
-	// Debounce: collect dirty sections, flush on tick
+	// Debounce: collect dirty sections, flush on tick.
 	const debounceInterval = 200 * time.Millisecond
 	ticker := time.NewTicker(debounceInterval)
 	defer ticker.Stop()
 
-	dirty := make(map[*sseSection]bool)
+	dirty := h.snapshotSections()
 
 	for {
 		select {
@@ -390,7 +406,10 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 				dirty[sec] = true
 			}
 		case <-ticker.C:
-			for sec := range dirty {
+			for _, sec := range sseSections {
+				if !dirty[sec] {
+					continue
+				}
 				if err := h.sendSection(w, flusher, sec); err != nil {
 					return
 				}
@@ -398,6 +417,21 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 			clear(dirty)
 		}
 	}
+}
+
+func (h *Handler) snapshotSections() map[*sseSection]bool {
+	dirty := make(map[*sseSection]bool)
+	info, err := h.client.GetServerInfo()
+	if err != nil {
+		logger.Warn("[ui/sse] no snapshot, failed to fetch server info: %v", err)
+		return dirty
+	}
+	for _, sec := range sseSections {
+		if sec.enabled != nil && sec.enabled(info.Backends) {
+			dirty[sec] = true
+		}
+	}
+	return dirty
 }
 
 func (h *Handler) sendSection(w http.ResponseWriter, flusher http.Flusher, sec *sseSection) error {
