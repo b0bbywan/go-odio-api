@@ -446,20 +446,43 @@ function optimisticToggleMute(button) {
 const revertMute = optimisticToggleMute;
 
 // MPRIS has no backend mute property: we simulate it by sending volume=0 and
-// remembering the previous volume in data-prev-volume so unmute can restore it.
+// remembering the previous volume so unmute can restore it. It is kept out of
+// the DOM, which the server re-renders, and in localStorage so it survives a
+// reload; the Map stands in where storage is blocked (an embedding page can
+// deny it). The entry goes away on unmute, so only muted players leave one.
+const PREV_VOLUME_KEY = 'odio.prev-volume.';
+const UNMUTE_FALLBACK_VOLUME = 0.66; // nothing remembered: never jump to full volume
+const prevVolumes = new Map();
+
+function rememberVolume(player, volume) {
+	prevVolumes.set(player, volume);
+	try { localStorage.setItem(PREV_VOLUME_KEY + player, volume); } catch { /* blocked */ }
+}
+
+function recallVolume(player) {
+	let volume = prevVolumes.get(player);
+	try {
+		volume = volume || parseFloat(localStorage.getItem(PREV_VOLUME_KEY + player));
+		localStorage.removeItem(PREV_VOLUME_KEY + player);
+	} catch { /* blocked */ }
+	prevVolumes.delete(player);
+	return volume > 0 && volume <= 1 ? volume : UNMUTE_FALLBACK_VOLUME;
+}
+
 // The sibling slider is moved optimistically so the change is immediate.
 // data-target-volume is read by the button's hx-vals to build the POST body.
 function optimisticToggleMuteMpris(button) {
 	const slider = button.parentElement.querySelector('.volume-slider');
 	if (!slider) return;
+	const player = button.dataset.player;
 	const isMuted = button.dataset.muted === 'true';
 	if (isMuted) {
-		const prev = parseFloat(button.dataset.prevVolume) || 1;
+		const prev = recallVolume(player);
 		slider.value = Math.round(prev * 100);
 		button.dataset.targetVolume = prev;
 	} else {
 		const current = parseInt(slider.value) / 100;
-		if (current > 0) button.dataset.prevVolume = current;
+		if (current > 0) rememberVolume(player, current);
 		slider.value = 0;
 		button.dataset.targetVolume = 0;
 	}

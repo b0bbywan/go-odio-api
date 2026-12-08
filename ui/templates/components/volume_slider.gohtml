@@ -4,7 +4,7 @@
 		{{ if eq .Type "mpris" }}
 		<button class="text-base group"
 				data-muted="{{ eq (printf "%.0f" (mul .Volume 100)) "0" }}"
-				data-prev-volume="1"
+				data-player="{{ .Target }}"
 				data-target-volume="0"
 				hx-ext="json-enc"
 				hx-post="/players/{{ .Target }}/volume"
