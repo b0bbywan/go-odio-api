@@ -97,50 +97,12 @@ document.addEventListener('keydown', e => {
 // ── Tracklist view ──────────────────────────────────────────────────────────
 
 // data-view on the player card switches the media slot between cover and
-// tracklist (group-data-[view=tracklist]: variants drive visibility). Chosen
-// views are remembered by card id and reapplied after SSE swaps, like
-// detailsState; the entry is dropped when the tracklist no longer renders
-// (shrunk below 2 tracks) so the card can't restore into an empty slot.
-var tracklistViews = {};
-var tracklistScroll = {};
-
+// tracklist (group-data-[view=tracklist]: variants drive visibility). The morph
+// leaves the attribute alone, so the chosen view survives SSE updates.
 function toggleTracklistView(btn) {
 	const card = btn.closest('.player-card');
-	const next = card.dataset.view === 'tracklist' ? 'cover' : 'tracklist';
-	card.dataset.view = next;
-	tracklistViews[card.id] = next;
+	card.dataset.view = card.dataset.view === 'tracklist' ? 'cover' : 'tracklist';
 }
-
-// Swaps recreate the scroll container, so capture each tracklist's scrollTop
-// before the message and reapply it after the view is restored (a hidden
-// element has no scroll box — order matters).
-document.addEventListener('htmx:sseBeforeMessage', function() {
-	document.querySelectorAll('.player-card .tracklist').forEach(function(el) {
-		const card = el.closest('.player-card');
-		if (card) tracklistScroll[card.id] = el.scrollTop;
-	});
-});
-
-document.addEventListener('htmx:afterSwap', function() {
-	Object.keys(tracklistViews).forEach(function(id) {
-		const card = document.getElementById(id);
-		if (!card) return;
-		if (card.querySelector('.tracklist')) {
-			card.dataset.view = tracklistViews[id];
-		} else {
-			delete tracklistViews[id];
-		}
-	});
-	Object.keys(tracklistScroll).forEach(function(id) {
-		const card = document.getElementById(id);
-		const el = card && card.querySelector('.tracklist');
-		if (el) {
-			el.scrollTop = tracklistScroll[id];
-		} else {
-			delete tracklistScroll[id];
-		}
-	});
-});
 
 // ── Transport buttons ───────────────────────────────────────────────────────
 
@@ -349,41 +311,38 @@ document.addEventListener('click', function(e) {
 	}
 });
 
-// Preserve <details> open/closed state across SSE innerHTML swaps.
-// Capture state in sseBeforeMessage (fires before swap), restore in afterSwap.
-var detailsState = {};
-function captureDetailsState() {
-	document.querySelectorAll('details[id]').forEach(function(d) {
-		detailsState[d.id] = d.open;
-	});
-}
-document.addEventListener('htmx:sseBeforeMessage', captureDetailsState);
-document.addEventListener('htmx:afterSwap', function(e) {
-	// A request with hx-swap="none" fires afterSwap too, on its own element;
-	// restoring then would replay the state captured before the last message.
-	if (!e.detail.elt.hasAttribute('sse-swap')) return;
-	Object.keys(detailsState).forEach(function(id) {
-		var el = document.getElementById(id);
-		if (el && el.open !== detailsState[id]) {
-			el.open = detailsState[id];
-		}
-	});
-});
+// ── SSE morph ───────────────────────────────────────────────────────────────
 
-// Open the bluetooth devices dropdown when a scan starts. The dropdown may not
-// exist yet (no devices), so we record the intent in detailsState — the same map
-// the preservation above uses — so it opens as soon as the first device renders,
-// and stays open as more stream in.
+// Attributes the user changes client-side: the morph must not reset them.
+const CLIENT_OWNED = {
+	open: el => el.tagName === 'DETAILS',
+	'data-view': el => el.classList.contains('player-card'),
+};
+
+Idiomorph.defaults.callbacks.beforeAttributeUpdated = function(name, el) {
+	const owned = CLIENT_OWNED[name];
+	if (owned && owned(el)) return false;
+};
+
+// Back to the cover when the tracklist no longer renders (< 2 tracks).
+Idiomorph.defaults.callbacks.afterNodeMorphed = function(el) {
+	if (el.nodeType !== Node.ELEMENT_NODE || !el.classList.contains('player-card')) return;
+	if (el.dataset.view === 'tracklist' && !el.querySelector('.tracklist')) {
+		el.dataset.view = 'cover';
+	}
+};
+
+// Open the bluetooth devices dropdown when a scan starts (with no device yet,
+// the server renders it open).
 function openBluetoothDevices() {
-	detailsState['bluetooth-devices'] = true;
 	const el = document.getElementById('bluetooth-devices');
 	if (el) el.open = true;
 }
 
 // Bluetooth connect is synchronous and can take seconds; the section also
 // re-renders as a scan streams in, which would swap away the in-flight button.
-// Track connecting addresses and reapply the "Connecting…" state after each swap
-// (same idea as detailsState), clearing it once the row reports connected.
+// Track connecting addresses and reapply the "Connecting…" state after each swap,
+// clearing it once the row reports connected.
 var btConnecting = new Set();
 
 function btShowConnecting(btn) {
@@ -468,8 +427,8 @@ let refreshTimer = null;
 // The volume bar currently held down, if any.
 let pressedVolume = null;
 
-// While the button is down on a volume bar, its SSE swaps are held too: a swap
-// replaces the input and cancels the native drag. On release the hold restarts.
+// While the button is down on a volume bar, its SSE swaps are held too: the
+// morph would put the thumb back on the server's value. On release the hold restarts.
 document.addEventListener('pointerdown', function(e) {
 	if (e.button !== 0 || !e.target.closest) return;
 	const slider = e.target.closest('input.volume-slider');
@@ -508,8 +467,6 @@ function refreshDeferredSwaps() {
 		refreshTimer = null;
 		if (pressedVolume) return; // released later: releaseVolume refreshes
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
-		// Keep <details> state, like an SSE swap.
-		captureDetailsState();
 		// A section whose sink dropdown is open stays deferred and is retried shortly.
 		deferredSwaps.forEach(function(html, el) {
 			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return;
@@ -521,7 +478,7 @@ function refreshDeferredSwaps() {
 	}, wait + 50);
 }
 
-// Hold back an SSE swap that would replace the volume slider just changed.
+// Hold back an SSE swap that would reset the volume slider just changed.
 document.addEventListener('htmx:sseBeforeMessage', function(e) {
 	const elt = e.detail.elt;
 	if (!elt) return;
