@@ -24,7 +24,7 @@
 <!-- Takes the cover's slot when the card's data-view is "tracklist" -->
 <div class="tracklist hidden group-data-[view=tracklist]:block">
 	{{ range .Tracks }}
-	<div class="tracklist-row{{ if .Current }} tracklist-current{{ end }}">
+	<div id="track-{{ $.Name }}-{{ .Ref }}" class="tracklist-row{{ if .Current }} tracklist-current{{ end }}">
 		<button class="tracklist-goto"
 				title="{{ if .Artist }}{{ .Artist }} – {{ end }}{{ .Label }}"
 				hx-post="/players/{{ $.Name }}/tracklist/goto/{{ .Ref }}"

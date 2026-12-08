@@ -1,5 +1,5 @@
 {{ define "systemd-unit" }}
-<div class="service-card">
+<div id="service-{{ if .IsUser }}user{{ else }}system{{ end }}-{{ .Name }}" class="service-card">
 	<!-- Service info -->
 	<div class="content-area">
 		<div class="player-name mb-1">
