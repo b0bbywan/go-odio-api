@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1500,5 +1501,36 @@ func TestListRowsCarryIDs(t *testing.T) {
 				t.Errorf("%s: expected %s in:\n%s", tt.tmpl, w, buf.String())
 			}
 		}
+	}
+}
+
+// See the htmx:trigger note in odio.js.
+func TestOptimisticHandlersRunOnTrigger(t *testing.T) {
+	found := 0
+	err := fs.WalkDir(templatesFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := templatesFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, `="optimistic`) {
+				continue
+			}
+			found++
+			attr := strings.TrimSpace(line)
+			if !strings.HasPrefix(attr, `hx-on::trigger="optimistic`) && !strings.HasPrefix(attr, `hx-on:change="optimisticSeek`) {
+				t.Errorf("%s:%d: optimistic handler not on htmx:trigger: %s", path, i+1, attr)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Fatal("no optimistic handler found in the templates")
 	}
 }

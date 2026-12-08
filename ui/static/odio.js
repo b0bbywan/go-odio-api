@@ -174,9 +174,13 @@ function optimisticTogglePlayPause(button, playerName) {
 const revertPlayPause = optimisticTogglePlayPause;
 
 // Shuffle / loop are wired with HTMX (hx-post + hx-vals), but the button still
-// flips its visual state in this onclick handler so the icon doesn't lag behind
-// the SSE refresh. The previous state is stashed in a data attribute so the
-// hx-on::*-error revert can restore it without re-querying the server.
+// flips its visual state itself so the icon doesn't lag behind the SSE refresh.
+// The previous state is stashed in a data attribute so the hx-on::*-error
+// revert can restore it without re-querying the server.
+//
+// Optimistic handlers run on htmx:trigger, not click: hx-vals reads what they
+// set, and after a morph htmx re-registers hx-on, so a click handler would run
+// after the request is built.
 
 function optimisticToggleShuffle(btn) {
 	const prev = btn.dataset.shuffle === 'true';
