@@ -25,11 +25,12 @@
 	<!-- Server info -->
 	<div class="info-card mb-4">
 		<div class="mb-2 text-xs text-subtle">Default Sink</div>
-		<div class="sink-dropdown relative mb-3">
-			<button onclick="this.nextElementSibling.classList.toggle('hidden')" class="truncate text-sm font-medium w-full text-left cursor-pointer hover:text-leaf transition-colors" title="{{ .DefaultSink.Description }}">
+		{{/* <details> so it stays open while the section updates under it */}}
+		<details id="sink-dropdown" class="sink-dropdown relative mb-3">
+			<summary class="truncate text-sm font-medium w-full text-left cursor-pointer hover:text-leaf transition-colors" title="{{ .DefaultSink.Description }}">
 				{{ .DefaultSink.Description }} <span class="text-xs text-subtle">▾</span>
-			</button>
-			<ul class="hidden absolute left-0 right-0 mt-1 bg-zinc-800 border border-zinc-700 rounded shadow-lg z-10 max-h-48 overflow-y-auto">
+			</summary>
+			<ul class="absolute left-0 right-0 mt-1 bg-zinc-800 border border-zinc-700 rounded shadow-lg z-10 max-h-48 overflow-y-auto">
 				{{ range .Outputs }}
 				<li>
 					<button hx-post="/audio/outputs/{{ .Name }}/default"
@@ -41,7 +42,7 @@
 				</li>
 				{{ end }}
 			</ul>
-		</div>
+		</details>
 
 		<!-- Volume control -->
 		{{ template "volume-slider" (dict "Target" "" "Type" "audio-server" "Volume" .DefaultSink.Volume "Muted" .DefaultSink.Muted "ShowMute" true "Title" "Master volume") }}

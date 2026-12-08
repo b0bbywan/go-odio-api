@@ -301,7 +301,7 @@ function openServicePanelInTab() {
 }
 
 function closeSinkDropdown() {
-	document.querySelectorAll('.sink-dropdown ul').forEach(ul => ul.classList.add('hidden'));
+	document.querySelectorAll('details.sink-dropdown').forEach(d => { d.open = false; });
 }
 
 // Close sink dropdown when clicking outside
@@ -372,13 +372,6 @@ document.addEventListener('htmx:afterSwap', function() {
 		const btn = li.querySelector('button');
 		if (btn) btShowConnecting(btn);
 	});
-});
-
-// Block SSE swaps on the audio section while the sink dropdown is open
-document.addEventListener('htmx:sseBeforeMessage', function(e) {
-	if (e.detail.elt && e.detail.elt.querySelector('.sink-dropdown ul:not(.hidden)')) {
-		e.preventDefault();
-	}
 });
 
 // Both icons are rendered in the button; toggling data-muted on the button
@@ -467,14 +460,11 @@ function refreshDeferredSwaps() {
 		refreshTimer = null;
 		if (pressedVolume) return; // released later: releaseVolume refreshes
 		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
-		// A section whose sink dropdown is open stays deferred and is retried shortly.
 		deferredSwaps.forEach(function(html, el) {
-			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return;
-			deferredSwaps.delete(el);
 			// The section's own swap style, as the SSE extension applies it.
 			htmx.swap(el, html, {swapStyle: el.getAttribute('hx-swap') || 'innerHTML'}, {contextElement: el});
 		});
-		if (deferredSwaps.size) refreshTimer = setTimeout(refreshDeferredSwaps, 1000);
+		deferredSwaps.clear();
 	}, wait + 50);
 }
 
