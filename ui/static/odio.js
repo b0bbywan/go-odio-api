@@ -216,8 +216,10 @@ function optimisticSeek(slider) {
 
 // Tick all seekers every 500 ms. Queries the live DOM each time so HTMX
 // section replacements are handled automatically without re-initialisation.
+// A seeker being dragged is left where the user holds it.
 function updatePositions() {
 	document.querySelectorAll('.seek-slider').forEach(slider => {
+		if (isSliderDragged(slider)) return;
 		const pos = Math.min(currentPos(slider), parseInt(slider.max));
 		slider.value = pos;
 		slider.previousElementSibling.textContent = fmtMicros(pos);
@@ -314,6 +316,59 @@ document.addEventListener('click', function(e) {
 	}
 });
 
+// ── Held sliders ────────────────────────────────────────────────────────────
+
+// A slider belongs to the user while they hold it: neither the seeker tick nor
+// a morph moves the thumb under their finger. It stays theirs for a short while
+// after they let go, and after a keyboard step: their change only comes back
+// rendered once the server has batched its events (200 ms) and the section has
+// made the trip, and a section rendered just before would put the old value
+// back in between. What the server rendered meanwhile is applied when it ends.
+const SLIDER_GRACE_MS = 500; // the 200 ms batch, plus render and network
+let draggedSlider = null;
+const sliderGrace = new WeakMap(); // slider → timer of its grace period
+const deniedValue = new WeakMap(); // slider → server value refused while held
+
+function isSliderDragged(el) {
+	return el === draggedSlider;
+}
+
+function isSliderHeld(el) {
+	return el === draggedSlider || sliderGrace.has(el);
+}
+
+function startSliderGrace(el) {
+	clearTimeout(sliderGrace.get(el));
+	sliderGrace.set(el, setTimeout(() => {
+		sliderGrace.delete(el);
+		if (el === draggedSlider) return;
+		if (deniedValue.has(el)) el.value = deniedValue.get(el);
+		deniedValue.delete(el);
+	}, SLIDER_GRACE_MS));
+}
+
+function isSlider(el) {
+	return el instanceof HTMLInputElement && el.type === 'range';
+}
+
+document.addEventListener('pointerdown', e => {
+	if (isSlider(e.target)) draggedSlider = e.target;
+}, true);
+
+function releaseSlider() {
+	if (!draggedSlider) return;
+	const el = draggedSlider;
+	draggedSlider = null;
+	startSliderGrace(el);
+}
+document.addEventListener('pointerup', releaseSlider, true);
+document.addEventListener('pointercancel', releaseSlider, true);
+
+// Keyboard steps never go through pointerdown.
+document.addEventListener('input', e => {
+	if (isSlider(e.target) && e.target !== draggedSlider) startSliderGrace(e.target);
+}, true);
+
 // ── SSE morph ───────────────────────────────────────────────────────────────
 
 // Sections are morphed, not replaced: nodes stay, and with them scroll, focus
@@ -322,11 +377,20 @@ document.addEventListener('click', function(e) {
 const CLIENT_OWNED = {
 	open: el => el.tagName === 'DETAILS', // folded sections, cards, dropdowns
 	'data-view': el => el.classList.contains('player-card'),
+	value: el => isSliderHeld(el),
 };
 
 Idiomorph.defaults.callbacks.beforeAttributeUpdated = function(name, el) {
 	const owned = CLIENT_OWNED[name];
 	if (owned && owned(el)) return false;
+};
+
+// The value a held slider was denied is applied once it is let go. Not for a
+// seeker: its value is worked out from its position, never taken as rendered.
+Idiomorph.defaults.callbacks.beforeNodeMorphed = function(el, to) {
+	if (isSliderHeld(el) && !el.classList.contains('seek-slider') && to.hasAttribute('value')) {
+		deniedValue.set(el, to.getAttribute('value'));
+	}
 };
 
 // A card left on its tracklist goes back to the cover when the tracklist no
