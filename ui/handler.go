@@ -292,6 +292,9 @@ func (h *Handler) InputSection(w http.ResponseWriter, r *http.Request) {
 type sseSection struct {
 	name    string
 	fetchFn func(h *Handler) (string, any, error)
+	// enabled reports whether the page holds this section, so it belongs in the
+	// snapshot sent when a stream opens. Nil: only ever sent on its own event.
+	enabled func(b Backends) bool
 }
 
 func fetchMPRIS(h *Handler) (string, any, error) {
@@ -339,14 +342,29 @@ func fetchUpgradeRing(h *Handler) (string, any, error) {
 }
 
 var (
-	mprisSection       = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS}
-	audioSection       = &sseSection{name: "section-audio", fetchFn: fetchAudio}
-	systemdSection     = &sseSection{name: "section-systemd", fetchFn: fetchSystemd}
-	bluetoothSection   = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth}
-	upgradeSection     = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade}
+	mprisSection = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS,
+		enabled: func(b Backends) bool { return b.MPRIS }}
+	audioSection = &sseSection{name: "section-audio", fetchFn: fetchAudio,
+		enabled: func(b Backends) bool { return b.PulseAudio }}
+	systemdSection = &sseSection{name: "section-systemd", fetchFn: fetchSystemd,
+		enabled: func(b Backends) bool { return b.Systemd }}
+	bluetoothSection = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth,
+		enabled: func(b Backends) bool { return b.Bluetooth }}
+	upgradeSection = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade,
+		enabled: func(b Backends) bool { return b.Upgrade }}
+	// The ring lives inside section-upgrade, which renders it while a run is on.
 	upgradeRingSection = &sseSection{name: "upgrade-progress", fetchFn: fetchUpgradeRing}
-	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput}
-	powerSection       = &sseSection{name: "section-power", fetchFn: fetchPower}
+	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput,
+		enabled: func(b Backends) bool { return b.Input }}
+	powerSection = &sseSection{name: "section-power", fetchFn: fetchPower,
+		enabled: func(b Backends) bool { return b.Power }}
+
+	// sseSections fixes the order sections are sent in. A section comes before
+	// what it contains: upgrade-progress swaps into section-upgrade.
+	sseSections = []*sseSection{
+		bluetoothSection, audioSection, mprisSection, systemdSection,
+		upgradeSection, upgradeRingSection, inputSection, powerSection,
+	}
 
 	eventToSection = map[string]*sseSection{
 		events.TypePlayerUpdated:   mprisSection,
@@ -375,7 +393,13 @@ var (
 	}
 )
 
-// SSEEvents streams HTML section fragments as SSE events.
+// maxSectionAttempts bounds how many ticks a section that fails to fetch or
+// render is retried before it is given up until its next event.
+const maxSectionAttempts = 3
+
+// SSEEvents streams HTML section fragments as SSE events. A stream opens with
+// a snapshot of every section the page holds: SSE only carries changes, so this
+// covers what was emitted while the page loaded or the stream was down.
 func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -387,19 +411,22 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	// Send headers now so EventSource opens (and re-fetches) without waiting for an event.
+	// Send headers now so EventSource opens without waiting for an event.
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	// Subscribe before the snapshot is fetched: an event emitted meanwhile
+	// marks its section again rather than being lost.
 	ch := h.broadcaster.Subscribe()
 	defer h.broadcaster.Unsubscribe(ch)
 
-	// Debounce: collect dirty sections, flush on tick
+	// Debounce: collect dirty sections, flush on tick. The value counts the
+	// failed attempts at sending the section.
 	const debounceInterval = 200 * time.Millisecond
 	ticker := time.NewTicker(debounceInterval)
 	defer ticker.Stop()
 
-	dirty := make(map[*sseSection]bool)
+	dirty := h.snapshotSections()
 
 	for {
 		select {
@@ -413,46 +440,84 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 				continue // bus-only event (e.g. internal unit), not for the UI
 			}
 			if sec, found := eventToSection[e.Type]; found {
-				dirty[sec] = true
+				dirty[sec] = 0
 			}
 		case <-ticker.C:
-			for sec := range dirty {
-				if err := h.sendSection(w, flusher, sec); err != nil {
+			for _, sec := range sseSections {
+				attempts, pending := dirty[sec]
+				if !pending {
+					continue
+				}
+				sent, err := h.sendSection(w, flusher, sec, attempts == 0)
+				if err != nil {
 					return
 				}
+				if sent {
+					delete(dirty, sec)
+					continue
+				}
+				if attempts+1 >= maxSectionAttempts {
+					logger.Warn("[ui/sse] giving up on %s after %d attempts", sec.name, attempts+1)
+					delete(dirty, sec)
+					continue
+				}
+				dirty[sec] = attempts + 1
 			}
-			clear(dirty)
 		}
 	}
 }
 
-func (h *Handler) sendSection(w http.ResponseWriter, flusher http.Flusher, sec *sseSection) error {
+// snapshotSections returns the sections to send when a stream opens: the ones
+// the page holds, each with no failed attempt yet.
+func (h *Handler) snapshotSections() map[*sseSection]int {
+	dirty := make(map[*sseSection]int)
+	info, err := h.client.GetServerInfo()
+	if err != nil {
+		logger.Warn("[ui/sse] no snapshot, failed to fetch server info: %v", err)
+		return dirty
+	}
+	for _, sec := range sseSections {
+		if sec.enabled != nil && sec.enabled(info.Backends) {
+			dirty[sec] = 0
+		}
+	}
+	return dirty
+}
+
+// sendSection renders a section and writes it as one SSE event. sent is false
+// when the section could not be fetched or rendered, which leaves the stream
+// usable; an error means the stream itself is gone.
+func (h *Handler) sendSection(w http.ResponseWriter, flusher http.Flusher, sec *sseSection, logFailure bool) (sent bool, err error) {
 	tmplName, data, err := sec.fetchFn(h)
 	if err != nil {
-		logger.Warn("[ui/sse] failed to fetch data for %s: %v", sec.name, err)
-		return nil // skip, don't close connection
+		if logFailure {
+			logger.Warn("[ui/sse] failed to fetch data for %s: %v", sec.name, err)
+		}
+		return false, nil
 	}
 
 	var buf bytes.Buffer
 	if err := h.tmpl.ExecuteTemplate(&buf, tmplName, data); err != nil {
-		logger.Warn("[ui/sse] failed to render %s: %v", tmplName, err)
-		return nil
+		if logFailure {
+			logger.Warn("[ui/sse] failed to render %s: %v", tmplName, err)
+		}
+		return false, nil
 	}
 
 	// SSE data lines cannot contain bare newlines — send each line as a separate data: field
 	if _, err := fmt.Fprintf(w, "event: %s\n", sec.name); err != nil {
-		return err
+		return false, err
 	}
 	for _, line := range strings.Split(buf.String(), "\n") {
 		if _, err := fmt.Fprintf(w, "data: %s\n", line); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if _, err := fmt.Fprint(w, "\n"); err != nil {
-		return err
+		return false, err
 	}
 	flusher.Flush()
-	return nil
+	return true, nil
 }
 
 // boolToInt converts bool to int for counting

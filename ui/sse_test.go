@@ -66,7 +66,7 @@ func TestSSEEvents_ContentType(t *testing.T) {
 }
 
 // The response must reach the client before any event, or EventSource's open
-// (which drives the reconnect re-fetch) waits for the next event.
+// waits for the next event.
 func TestSSEEvents_HeadersFlushedBeforeAnyEvent(t *testing.T) {
 	upstream := make(chan events.Event)
 	b := backend.NewBroadcaster(context.Background(), upstream)
@@ -359,5 +359,115 @@ func TestSSEEvents_EventMapping(t *testing.T) {
 				t.Errorf("expected data: lines in SSE response, got: %s", body)
 			}
 		})
+	}
+}
+
+// sseEventNames lists the SSE event names of a stream body, in order.
+func sseEventNames(body string) []string {
+	var names []string
+	for _, line := range strings.Split(body, "\n") {
+		if name, ok := strings.CutPrefix(line, "event: "); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// streamSSE runs SSEEvents against a fake API for d and returns the body.
+func streamSSE(t *testing.T, apiMux *http.ServeMux, d time.Duration) string {
+	t.Helper()
+	b := backend.NewBroadcaster(context.Background(), make(chan events.Event))
+	apiServer := httptest.NewServer(apiMux)
+	defer apiServer.Close()
+
+	h := &Handler{
+		tmpl:        LoadTemplates(),
+		client:      NewAPIClient(testAPIPort(t, apiServer)),
+		broadcaster: b,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/ui/events", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.SSEEvents(w, req)
+	}()
+	time.Sleep(d)
+	cancel()
+	<-done
+	return w.Body.String()
+}
+
+func serveJSON(mux *http.ServeMux, path, body string) {
+	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	})
+}
+
+// A stream opens with one event per section the page holds, and nothing for a
+// disabled backend: no event has to happen for the page to be current.
+func TestSSEEvents_SnapshotOnConnect(t *testing.T) {
+	apiMux := http.NewServeMux()
+	serveJSON(apiMux, "/server", `{"backends":{"mpris":true,"systemd":true,"power":true}}`)
+	serveJSON(apiMux, "/players", "[]")
+	serveJSON(apiMux, "/services", "[]")
+	serveJSON(apiMux, "/power", `{"reboot":true,"power_off":true}`)
+	// Disabled backends: a fetch would show up as a failed section, not a 404.
+	for _, path := range []string{"/audio", "/bluetooth", "/upgrade", "/input"} {
+		apiMux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			t.Errorf("disabled backend fetched: %s", r.URL.Path)
+		})
+	}
+
+	got := sseEventNames(streamSSE(t, apiMux, 350*time.Millisecond))
+	want := []string{"section-mpris", "section-systemd", "section-power"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("snapshot events = %v, want %v", got, want)
+	}
+}
+
+// A section whose fetch fails is retried on the next ticks instead of staying
+// stale until its next event.
+func TestSSEEvents_RetriesFailedSection(t *testing.T) {
+	apiMux := http.NewServeMux()
+	serveJSON(apiMux, "/server", `{"backends":{"mpris":true}}`)
+	calls := 0
+	apiMux.HandleFunc("/players", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			http.Error(w, "not yet", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("[]"))
+	})
+
+	got := sseEventNames(streamSSE(t, apiMux, 550*time.Millisecond))
+	if len(got) != 1 || got[0] != "section-mpris" {
+		t.Errorf("events = %v, want one section-mpris after a retry", got)
+	}
+}
+
+// A section that keeps failing is dropped after maxSectionAttempts, so a
+// broken backend is not polled on every tick.
+func TestSSEEvents_GivesUpOnFailingSection(t *testing.T) {
+	apiMux := http.NewServeMux()
+	serveJSON(apiMux, "/server", `{"backends":{"mpris":true}}`)
+	calls := make(chan struct{}, 16)
+	apiMux.HandleFunc("/players", func(w http.ResponseWriter, r *http.Request) {
+		calls <- struct{}{}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	})
+
+	body := streamSSE(t, apiMux, 1100*time.Millisecond)
+	if got := sseEventNames(body); len(got) != 0 {
+		t.Errorf("events = %v, want none", got)
+	}
+	if len(calls) != maxSectionAttempts {
+		t.Errorf("fetched %d times, want %d", len(calls), maxSectionAttempts)
 	}
 }
