@@ -1472,6 +1472,54 @@ func TestServiceViewLabel(t *testing.T) {
 	}
 }
 
+func TestSSETargetsAreMorphed(t *testing.T) {
+	targets := 0
+	err := fs.WalkDir(templatesFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := templatesFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, "sse-swap=") {
+				continue
+			}
+			targets++
+			if !strings.Contains(line, `hx-swap="morph:innerHTML"`) {
+				t.Errorf("%s:%d: sse-swap target without a morph swap: %s", path, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets == 0 {
+		t.Fatal("no sse-swap target found in the templates")
+	}
+}
+
+func TestBluetoothDevicesOpenWhileScanning(t *testing.T) {
+	tmpl := LoadTemplates()
+	for _, scanning := range []bool{true, false} {
+		view := &BluetoothView{
+			Powered:  true,
+			Scanning: scanning,
+			Devices:  []BluetoothDevice{{Address: "40:C1:F6:D4:67:88", Name: "JBL Go 3"}},
+		}
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, "section-bluetooth", view); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		got := strings.Contains(buf.String(), `<details id="bluetooth-devices" class="player-card" open>`)
+		if got != scanning {
+			t.Errorf("scanning=%v: device list open = %v", scanning, got)
+		}
+	}
+}
+
 // Idiomorph matches nodes by id: without one, removing a row morphs every later row.
 func TestListRowsCarryIDs(t *testing.T) {
 	tmpl := LoadTemplates()
