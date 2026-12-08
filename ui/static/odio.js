@@ -304,7 +304,7 @@ function openServicePanelInTab() {
 }
 
 function closeSinkDropdown() {
-	document.querySelectorAll('.sink-dropdown ul').forEach(ul => ul.classList.add('hidden'));
+	document.querySelectorAll('details.sink-dropdown').forEach(d => { d.open = false; });
 }
 
 // Close sink dropdown when clicking outside
@@ -320,7 +320,7 @@ document.addEventListener('click', function(e) {
 // and a drag in progress. What the server renders the same every time but the
 // user changes here is kept out of the morph.
 const CLIENT_OWNED = {
-	open: el => el.tagName === 'DETAILS', // folded sections and cards
+	open: el => el.tagName === 'DETAILS', // folded sections, cards, dropdowns
 	'data-view': el => el.classList.contains('player-card'),
 };
 
@@ -379,13 +379,6 @@ document.addEventListener('htmx:afterSwap', function() {
 		const btn = li.querySelector('button');
 		if (btn) btShowConnecting(btn);
 	});
-});
-
-// Block SSE swaps on the audio section while the sink dropdown is open
-document.addEventListener('htmx:sseBeforeMessage', function(e) {
-	if (e.detail.elt && e.detail.elt.querySelector('.sink-dropdown ul:not(.hidden)')) {
-		e.preventDefault();
-	}
 });
 
 // Both icons are rendered in the button; toggling data-muted on the button

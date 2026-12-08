@@ -1523,7 +1523,7 @@ func TestListRowsCarryIDs(t *testing.T) {
 		{"section-pulseaudio", &AudioData{
 			DefaultSink: &AudioOutput{Name: "sink0"},
 			Clients:     []AudioClient{{Index: 7, Name: "Playback"}, {Index: 9, Name: "Playback"}},
-		}, []string{`id="audio-client-7"`, `id="audio-client-9"`}},
+		}, []string{`id="audio-client-7"`, `id="audio-client-9"`, `<details id="sink-dropdown"`}},
 		{"section-systemd", []ServiceView{{Name: "mpd.service", IsUser: true}, {Name: "mpd.service"}},
 			[]string{`id="service-user-mpd.service"`, `id="service-system-mpd.service"`}},
 		{"section-bluetooth", &BluetoothView{Devices: []BluetoothDevice{{Address: "40:C1:F6:D4:67:88"}}},
