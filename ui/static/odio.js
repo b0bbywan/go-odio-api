@@ -51,6 +51,8 @@ function goToPwa() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+	// Embedded in the PWA's iframe: no point promoting the PWA.
+	if (window.self !== window.top) return;
 	if (localStorage.getItem(PWA_PROMO_DISMISSED) === '1') return;
 	const el = document.getElementById('pwa-promo');
 	if (el) el.style.display = 'flex';
