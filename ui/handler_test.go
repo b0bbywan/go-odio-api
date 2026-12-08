@@ -1470,3 +1470,35 @@ func TestServiceViewLabel(t *testing.T) {
 		t.Errorf("Label() = %q, want name fallback", got)
 	}
 }
+
+// Idiomorph matches nodes by id: without one, removing a row morphs every later row.
+func TestListRowsCarryIDs(t *testing.T) {
+	tmpl := LoadTemplates()
+	tests := []struct {
+		tmpl string
+		data any
+		want []string
+	}{
+		{"section-pulseaudio", &AudioData{
+			DefaultSink: &AudioOutput{Name: "sink0"},
+			Clients:     []AudioClient{{Index: 7, Name: "Playback"}, {Index: 9, Name: "Playback"}},
+		}, []string{`id="audio-client-7"`, `id="audio-client-9"`}},
+		{"section-systemd", []ServiceView{{Name: "mpd.service", IsUser: true}, {Name: "mpd.service"}},
+			[]string{`id="service-user-mpd.service"`, `id="service-system-mpd.service"`}},
+		{"section-bluetooth", &BluetoothView{Devices: []BluetoothDevice{{Address: "40:C1:F6:D4:67:88"}}},
+			[]string{`id="bt-40:C1:F6:D4:67:88"`}},
+		{"mpris-tracklist", PlayerView{Name: "org.mpris.MediaPlayer2.mpd", Tracks: []TrackView{{Ref: "%2Ft%2F1"}, {Ref: "%2Ft%2F2"}}},
+			[]string{`id="track-org.mpris.MediaPlayer2.mpd-%2Ft%2F1"`, `id="track-org.mpris.MediaPlayer2.mpd-%2Ft%2F2"`}},
+	}
+	for _, tt := range tests {
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, tt.tmpl, tt.data); err != nil {
+			t.Fatalf("%s: %v", tt.tmpl, err)
+		}
+		for _, w := range tt.want {
+			if !strings.Contains(buf.String(), w) {
+				t.Errorf("%s: expected %s in:\n%s", tt.tmpl, w, buf.String())
+			}
+		}
+	}
+}
