@@ -456,8 +456,10 @@ const revertMuteMpris = optimisticToggleMuteMpris;
 const VOLUME_HOLD_MS = 1500;
 let lastVolumeSlider = null;
 let lastVolumeInput = 0;
-// Sections whose SSE swap was held back, re-fetched once the hold is over.
-const deferredSwaps = new Set();
+// Sections whose SSE swap was held back, with the last HTML sent for each,
+// swapped in once the hold is over. An event renders the whole section, so the
+// last one is the server's state.
+const deferredSwaps = new Map();
 let refreshTimer = null;
 // The volume bar currently held down, if any.
 let pressedVolume = null;
@@ -492,8 +494,7 @@ document.addEventListener('input', function(e) {
 	}
 });
 
-// Re-fetches the held sections once no drag is in progress and the hold is over.
-// Re-fetching after the hold gives the server's real state, not a stale event.
+// Swaps in the held sections once no drag is in progress and the hold is over.
 function refreshDeferredSwaps() {
 	if (refreshTimer) clearTimeout(refreshTimer);
 	refreshTimer = null;
@@ -506,33 +507,15 @@ function refreshDeferredSwaps() {
 		// Keep <details> state, like an SSE swap.
 		captureDetailsState();
 		// A section whose sink dropdown is open stays deferred and is retried shortly.
-		const kept = [];
-		deferredSwaps.forEach(function(el) {
-			const name = el.getAttribute('sse-swap') || '';
-			if (!name.startsWith('section-')) return;
-			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) { kept.push(el); return; }
-			htmx.ajax('GET', '/ui/sections/' + name.slice('section-'.length),
-				{source: el, target: el, swap: 'innerHTML'});
+		deferredSwaps.forEach(function(html, el) {
+			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return;
+			deferredSwaps.delete(el);
+			// The section's own swap style, as the SSE extension applies it.
+			htmx.swap(el, html, {swapStyle: el.getAttribute('hx-swap') || 'innerHTML'}, {contextElement: el});
 		});
-		deferredSwaps.clear();
-		kept.forEach(function(el) { deferredSwaps.add(el); });
-		if (kept.length) refreshTimer = setTimeout(refreshDeferredSwaps, 1000);
+		if (deferredSwaps.size) refreshTimer = setTimeout(refreshDeferredSwaps, 1000);
 	}, wait + 50);
 }
-
-// Any swap, not only SSE, must not replace a volume slider that is held: the
-// deferred refresh may still be in flight when the user presses a bar again.
-document.addEventListener('htmx:beforeSwap', function(e) {
-	const tgt = e.detail.target;
-	// The deferred refresh only, not the slider's own POST.
-	if (!tgt || !tgt.matches || !tgt.matches('[sse-swap^="section-"]')) return;
-	const held = (pressedVolume && tgt.contains(pressedVolume))
-		|| (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && tgt.contains(lastVolumeSlider));
-	if (!held) return;
-	e.detail.shouldSwap = false;
-	deferredSwaps.add(tgt);
-	refreshDeferredSwaps();
-});
 
 // Hold back an SSE swap that would replace the volume slider just changed.
 document.addEventListener('htmx:sseBeforeMessage', function(e) {
@@ -541,7 +524,7 @@ document.addEventListener('htmx:sseBeforeMessage', function(e) {
 	const held = (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider))
 		|| (pressedVolume && elt.contains(pressedVolume));
 	if (held) {
-		deferredSwaps.add(elt);
+		deferredSwaps.set(elt, e.detail.data);
 		e.preventDefault();
 		refreshDeferredSwaps();
 	}
