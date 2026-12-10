@@ -31,13 +31,12 @@ func (p PowerStatus) RebootTitle() string {
 
 // ServerInfo represents the response from /server
 type ServerInfo struct {
-	Hostname   string       `json:"hostname"`
-	OSPlatform string       `json:"os_platform"`
-	OSVersion  string       `json:"os_version"`
-	APISW      string       `json:"api_sw"`
-	APIVersion string       `json:"api_version"`
-	Backends   Backends     `json:"backends"`
-	Power      *PowerStatus `json:"-"`
+	Hostname   string   `json:"hostname"`
+	OSPlatform string   `json:"os_platform"`
+	OSVersion  string   `json:"os_version"`
+	APISW      string   `json:"api_sw"`
+	APIVersion string   `json:"api_version"`
+	Backends   Backends `json:"backends"`
 }
 
 // Backends indicates which backends are enabled
@@ -304,6 +303,7 @@ type DashboardView struct {
 	Bluetooth    *BluetoothView
 	Upgrade      *UpgradeStatus
 	Input        *InputStatus
+	Power        *PowerStatus
 	Admin        string
 	AdminProxied bool
 }
