@@ -1167,6 +1167,20 @@ func TestDashboardTemplate_AdminLink(t *testing.T) {
 	}
 }
 
+func TestDashboardTemplate_Power(t *testing.T) {
+	tmpl := LoadTemplates()
+	for _, power := range []*PowerStatus{nil, {Reboot: true, PowerOff: true}} {
+		var buf bytes.Buffer
+		view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Power: power}
+		if err := tmpl.ExecuteTemplate(&buf, "dashboard", view); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		if got, want := strings.Contains(buf.String(), `sse-swap="section-power"`), power != nil; got != want {
+			t.Errorf("power=%v: section-power rendered = %v, want %v", power, got, want)
+		}
+	}
+}
+
 // The panel lives outside the SSE-swapped sections: a service update re-renders
 // section-systemd, and an iframe inside it would reload on every one.
 func TestServicePanelOutsideSSESections(t *testing.T) {

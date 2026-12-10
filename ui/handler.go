@@ -120,6 +120,8 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 			func(v *UpgradeStatus) string { return fmt.Sprintf("available=%v", v.UpgradeAvailable) }),
 		Input: fetchSection(b.Input, "/input", h.client.GetInput,
 			func(v *InputStatus) string { return fmt.Sprintf("%d devices", len(v.Devices)) }),
+		Power: fetchSection(b.Power, "/power", h.client.GetPower,
+			func(v *PowerStatus) string { return fmt.Sprintf("reboot=%v power_off=%v", v.Reboot, v.PowerOff) }),
 	}
 	data.Admin, data.AdminProxied = h.adminLink()
 

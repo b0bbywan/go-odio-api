@@ -36,11 +36,6 @@ func (c *APIClient) GetServerInfo() (*ServerInfo, error) {
 	if err := c.get("/server", &v); err != nil {
 		return nil, err
 	}
-	if v.Backends.Power {
-		if power, err := c.GetPower(); err == nil {
-			v.Power = power
-		}
-	}
 	return &v, nil
 }
 
