@@ -112,8 +112,9 @@ button.htmx-request {
 
 /* Volume sliders: one look on every device. The bar (4px, centred) is drawn
    here with no native track; --fill (set on the input) drives the filled part
-   in WebKit, Firefox fills through its progress pseudo-element. On touch
-   screens odio.js takes touches within 12px of the bar. */
+   in WebKit, Firefox fills through its progress pseudo-element. With a mouse
+   (pointer: fine) the input is a 24px click zone around the bar. On touch
+   screens it stays 4px, and odio.js takes touches within 12px of it. */
 .volume-slider {
 	-webkit-appearance: none;
 	-moz-appearance: none;
@@ -153,6 +154,12 @@ button.htmx-request {
 	height: 4px;
 	border: 0;
 	background: #c8963a;
+}
+
+@media (pointer: fine) {
+	.volume-slider {
+		height: 24px;
+	}
 }
 
 .seek-slider {
