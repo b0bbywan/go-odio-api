@@ -459,6 +459,7 @@ function optimisticToggleMuteMpris(button) {
 		slider.value = 0;
 		button.dataset.targetVolume = 0;
 	}
+	setVolumeFill(slider);
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
@@ -561,4 +562,110 @@ document.addEventListener('htmx:sseBeforeMessage', function(e) {
 		e.preventDefault();
 		refreshDeferredSwaps();
 	}
+});
+
+// ── Volume sliders: fill and touch ──────────────────────────────────────────
+
+// Fills the bar up to the value (WebKit; Firefox fills through its own progress).
+function setVolumeFill(slider) {
+	slider.style.setProperty('--fill', slider.value + '%');
+}
+
+// Any change, keyboard included, moves the fill.
+document.addEventListener('input', function(e) {
+	if (e.target.matches && e.target.matches('input.volume-slider')) setVolumeFill(e.target);
+});
+
+// iPhone Safari: a drag that starts on the bar does not move a range input, and
+// a press selects text (the loupe). On touch, the bar takes the gesture itself.
+// Mouse and pen keep the native range behaviour.
+const THUMB_PX = 14; // thumb width, must match input.css
+let touchVolume = null;
+
+function setVolumeFromX(slider, clientX) {
+	const rect = slider.getBoundingClientRect();
+	const ratio = (clientX - rect.left - THUMB_PX / 2) / (rect.width - THUMB_PX);
+	const value = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+	if (String(value) === slider.value) return;
+	slider.value = value;
+	setVolumeFill(slider);
+	slider.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// The 4px bar is a small target for a finger: a touch within TOUCH_PAD_PX above or
+// below it takes the bar. Only the touch area grows; the bar looks the same.
+const TOUCH_PAD_PX = 12;
+function sliderAt(touch) {
+	for (const el of document.querySelectorAll('input.volume-slider')) {
+		const r = el.getBoundingClientRect();
+		if (touch.clientX >= r.left && touch.clientX <= r.right
+			&& touch.clientY >= r.top - TOUCH_PAD_PX && touch.clientY <= r.bottom + TOUCH_PAD_PX) {
+			// An overlay (sink dropdown, service panel) may cover the bar: its taps are not ours.
+			const top = document.elementFromPoint(touch.clientX, touch.clientY);
+			if (top && top.closest && top.closest('.sink-dropdown, .service-panel')) return null;
+			return el;
+		}
+	}
+	return null;
+}
+
+// A touch near the bar is the bar's: the browser must not start a native range drag
+// or a page scroll from it. The value changes only on a sideways move, or on a tap.
+const TOUCH_CLAIM_PX = 8;
+let touchPending = null; // {slider, x, y}: touch began near a bar, not decided yet
+
+// A touch drag holds SSE swaps of its section like a mouse press does.
+function beginTouchVolume(slider, clientX) {
+	pressedVolume = slider;
+	lastVolumeSlider = slider;
+	lastVolumeInput = Date.now();
+	setVolumeFromX(slider, clientX);
+}
+function endTouchVolume() {
+	if (!touchVolume) return;
+	touchVolume = null;
+	releaseVolume();
+}
+
+document.addEventListener('touchstart', function(e) {
+	const slider = e.touches.length === 1 ? sliderAt(e.touches[0]) : null;
+	if (!slider) return;
+	e.preventDefault(); // no native range drag, no page scroll from the bar
+	touchPending = { slider: slider, x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: false });
+
+document.addEventListener('touchmove', function(e) {
+	if (touchVolume) {
+		e.preventDefault();
+		setVolumeFromX(touchVolume, e.touches[0].clientX);
+		return;
+	}
+	if (!touchPending) return;
+	const t = e.touches[0];
+	const dx = t.clientX - touchPending.x;
+	const dy = t.clientY - touchPending.y;
+	if (Math.hypot(dx, dy) < TOUCH_CLAIM_PX) return;
+	const slider = touchPending.slider;
+	touchPending = null;
+	if (Math.abs(dy) > Math.abs(dx)) return; // vertical: nothing changes
+	e.preventDefault();
+	touchVolume = slider;
+	beginTouchVolume(slider, t.clientX);
+}, { passive: false });
+
+document.addEventListener('touchend', function(e) {
+	if (touchPending) { // no move: a tap
+		const slider = touchPending.slider;
+		const t = e.changedTouches[0];
+		touchPending = null;
+		e.preventDefault(); // no synthetic mouse events after the tap
+		beginTouchVolume(slider, t.clientX);
+		releaseVolume();
+		return;
+	}
+	endTouchVolume();
+}, { passive: false });
+document.addEventListener('touchcancel', function() {
+	touchPending = null;
+	endTouchVolume();
 });
