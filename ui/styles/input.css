@@ -110,6 +110,58 @@ button.htmx-request {
 	width: 100%;
 }
 
+/* Volume sliders: one look on every device. The bar (4px, centred) is drawn
+   here with no native track; --fill (set on the input) drives the filled part
+   in WebKit, Firefox fills through its progress pseudo-element. With a mouse
+   (pointer: fine) the input is a 24px click zone around the bar. On touch
+   screens it stays 4px, and odio.js takes touches within 12px of it. */
+.volume-slider {
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	appearance: none;
+	height: 4px;
+	background: transparent;
+	border: 0;
+	margin: 0;
+	cursor: pointer;
+	/* touches are handled in odio.js */
+	touch-action: none;
+	/* a long press on the bar must not select text (iOS loupe) */
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.volume-slider::-webkit-slider-runnable-track {
+	box-sizing: border-box;
+	height: 4px;
+	border-radius: 2px;
+	background: linear-gradient(to right, #c8963a var(--fill, 0%), #243629 var(--fill, 0%));
+}
+
+.volume-slider::-webkit-slider-thumb {
+	margin-top: -5px;
+}
+
+.volume-slider::-moz-range-track {
+	height: 4px;
+	border: 0;
+	border-radius: 0;
+	background: #243629;
+}
+
+.volume-slider::-moz-range-progress {
+	height: 4px;
+	border: 0;
+	background: #c8963a;
+}
+
+@media (pointer: fine) {
+	.volume-slider {
+		height: 24px;
+	}
+}
+
 .seek-slider {
 	flex: 1;
 }

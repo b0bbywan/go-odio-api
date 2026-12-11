@@ -39,6 +39,7 @@
 	       min="0"
 	       max="100"
 	       value="{{ printf "%.0f" (mul .Volume 100) }}"
+	       style="--fill: {{ printf "%.0f" (mul .Volume 100) }}%"
 	       hx-ext="json-enc"
 	       {{ if eq .Type "mpris" }}hx-post="/players/{{ .Target }}/volume"
 	       {{ else if eq .Type "audio-server" }}hx-post="/audio/server/volume"
