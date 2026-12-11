@@ -150,72 +150,53 @@ func fetchSection[T any](enabled bool, path string, get func() (T, error), summa
 	return v
 }
 
-// sseSection maps an event type to the SSE event name and the section data fetcher.
+// sseSection maps an event type to the SSE event name, the template rendering it
+// and the data fetcher.
 type sseSection struct {
 	name    string
-	fetchFn func(h *Handler) (string, any, error)
+	tmpl    string
+	fetch   func(c *APIClient) (any, error)
 	enabled func(b Backends) bool // nil: never in the connect snapshot
 }
 
-func fetchMPRIS(h *Handler) (string, any, error) {
-	players, err := h.client.GetPlayers()
-	return "section-mpris", players, err
+// fetchAs adapts a typed APIClient getter, as a method expression such as
+// (*APIClient).GetPlayers, to an sseSection fetcher.
+func fetchAs[T any](get func(*APIClient) (T, error)) func(*APIClient) (any, error) {
+	return func(c *APIClient) (any, error) { return get(c) }
 }
 
-func fetchAudio(h *Handler) (string, any, error) {
-	data, err := h.client.GetAudio()
-	return "section-pulseaudio", data, err
-}
-
-func fetchSystemd(h *Handler) (string, any, error) {
-	services, err := h.client.GetServices()
-	return "section-systemd", services, err
-}
-
-func fetchBluetooth(h *Handler) (string, any, error) {
-	status, err := h.client.GetBluetoothStatus()
-	return "section-bluetooth", status, err
-}
-
-func fetchUpgrade(h *Handler) (string, any, error) {
-	status, err := h.client.GetUpgrade()
-	return "section-upgrade", status, err
-}
-
-func fetchInput(h *Handler) (string, any, error) {
-	status, err := h.client.GetInput()
-	return "section-input", status, err
-}
-
-func fetchPower(h *Handler) (string, any, error) {
-	status, err := h.client.GetPower()
-	return "section-power", status, err
-}
-
-func fetchUpgradeRing(h *Handler) (string, any, error) {
-	status, err := h.client.GetUpgrade()
+func fetchUpgradeRun(c *APIClient) (any, error) {
+	status, err := c.GetUpgrade()
 	var run *UpgradeRun
 	if status != nil {
 		run = status.Run
 	}
-	return "upgrade-ring", run, err
+	return run, err
 }
 
 var (
-	mprisSection = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS,
+	mprisSection = &sseSection{name: "section-mpris", tmpl: "section-mpris",
+		fetch:   fetchAs((*APIClient).GetPlayers),
 		enabled: func(b Backends) bool { return b.MPRIS }}
-	audioSection = &sseSection{name: "section-audio", fetchFn: fetchAudio,
+	audioSection = &sseSection{name: "section-audio", tmpl: "section-pulseaudio",
+		fetch:   fetchAs((*APIClient).GetAudio),
 		enabled: func(b Backends) bool { return b.PulseAudio }}
-	systemdSection = &sseSection{name: "section-systemd", fetchFn: fetchSystemd,
+	systemdSection = &sseSection{name: "section-systemd", tmpl: "section-systemd",
+		fetch:   fetchAs((*APIClient).GetServices),
 		enabled: func(b Backends) bool { return b.Systemd }}
-	bluetoothSection = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth,
+	bluetoothSection = &sseSection{name: "section-bluetooth", tmpl: "section-bluetooth",
+		fetch:   fetchAs((*APIClient).GetBluetoothStatus),
 		enabled: func(b Backends) bool { return b.Bluetooth }}
-	upgradeSection = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade,
+	upgradeSection = &sseSection{name: "section-upgrade", tmpl: "section-upgrade",
+		fetch:   fetchAs((*APIClient).GetUpgrade),
 		enabled: func(b Backends) bool { return b.Upgrade }}
-	upgradeRingSection = &sseSection{name: "upgrade-progress", fetchFn: fetchUpgradeRing}
-	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput,
+	upgradeRingSection = &sseSection{name: "upgrade-progress", tmpl: "upgrade-ring",
+		fetch: fetchUpgradeRun}
+	inputSection = &sseSection{name: "section-input", tmpl: "section-input",
+		fetch:   fetchAs((*APIClient).GetInput),
 		enabled: func(b Backends) bool { return b.Input }}
-	powerSection = &sseSection{name: "section-power", fetchFn: fetchPower,
+	powerSection = &sseSection{name: "section-power", tmpl: "section-power",
+		fetch:   fetchAs((*APIClient).GetPower),
 		enabled: func(b Backends) bool { return b.Power }}
 
 	// Send order: a section before what it contains (upgrade-progress is in section-upgrade).
@@ -323,15 +304,15 @@ func (h *Handler) snapshotSections() map[*sseSection]bool {
 }
 
 func (h *Handler) sendSection(w http.ResponseWriter, flusher http.Flusher, sec *sseSection) error {
-	tmplName, data, err := sec.fetchFn(h)
+	data, err := sec.fetch(h.client)
 	if err != nil {
 		logger.Warn("[ui/sse] failed to fetch data for %s: %v", sec.name, err)
 		return nil // skip, don't close connection
 	}
 
 	var buf bytes.Buffer
-	if err := h.tmpl.ExecuteTemplate(&buf, tmplName, data); err != nil {
-		logger.Warn("[ui/sse] failed to render %s: %v", tmplName, err)
+	if err := h.tmpl.ExecuteTemplate(&buf, sec.tmpl, data); err != nil {
+		logger.Warn("[ui/sse] failed to render %s: %v", sec.tmpl, err)
 		return nil
 	}
 
