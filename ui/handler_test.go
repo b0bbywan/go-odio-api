@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -74,7 +75,7 @@ func TestSectionTemplates(t *testing.T) {
 		{
 			name:     "PulseAudio section",
 			template: "section-pulseaudio",
-			data: &AudioData{
+			data: &AudioView{
 				Kind: "pipewire",
 				DefaultSink: &AudioOutput{
 					Name:        "test-sink",
@@ -857,7 +858,7 @@ func TestAudioProcessingTemplate(t *testing.T) {
 
 	t.Run("not managed", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", &AudioData{DefaultSink: sink}); err != nil {
+		if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", &AudioView{DefaultSink: sink}); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(buf.String(), "audio-processing") {
@@ -866,7 +867,7 @@ func TestAudioProcessingTemplate(t *testing.T) {
 	})
 
 	var buf bytes.Buffer
-	data := &AudioData{DefaultSink: sink, Processing: []ProcessingFeature{
+	data := &AudioView{DefaultSink: sink, Processing: []ProcessingFeature{
 		{Name: "mono", State: "disabled"},
 		{Name: "network_sink", State: "error", Error: "no private LAN subnet to allow"},
 		{Name: "zeroconf_discover", State: "active"},
@@ -1152,7 +1153,7 @@ func TestDashboardTemplate_AdminLink(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Admin: tt.admin, AdminProxied: tt.proxied}
+			view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Admin: AdminLink{URL: tt.admin, Proxied: tt.proxied}}
 			if err := tmpl.ExecuteTemplate(&buf, "dashboard", view); err != nil {
 				t.Fatalf("ExecuteTemplate: %v", err)
 			}
@@ -1164,6 +1165,20 @@ func TestDashboardTemplate_AdminLink(t *testing.T) {
 				t.Errorf("did not expect %q in output, got:\n%s", tt.denySub, out)
 			}
 		})
+	}
+}
+
+func TestDashboardTemplate_Power(t *testing.T) {
+	tmpl := LoadTemplates()
+	for _, power := range []*PowerStatus{nil, {Reboot: true, PowerOff: true}} {
+		var buf bytes.Buffer
+		view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Power: power}
+		if err := tmpl.ExecuteTemplate(&buf, "dashboard", view); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		if got, want := strings.Contains(buf.String(), `sse-swap="section-power"`), power != nil; got != want {
+			t.Errorf("power=%v: section-power rendered = %v, want %v", power, got, want)
+		}
 	}
 }
 
@@ -1454,5 +1469,136 @@ func TestServiceViewLabel(t *testing.T) {
 	}
 	if got := (ServiceView{Name: "mympd.service"}).Label(); got != "mympd.service" {
 		t.Errorf("Label() = %q, want name fallback", got)
+	}
+}
+
+func TestSSETargetsAreMorphed(t *testing.T) {
+	targets := 0
+	err := fs.WalkDir(templatesFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := templatesFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, "sse-swap=") {
+				continue
+			}
+			targets++
+			if !strings.Contains(line, `hx-swap="morph:innerHTML"`) {
+				t.Errorf("%s:%d: sse-swap target without a morph swap: %s", path, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets == 0 {
+		t.Fatal("no sse-swap target found in the templates")
+	}
+}
+
+func TestBluetoothDevicesOpenWhileScanning(t *testing.T) {
+	tmpl := LoadTemplates()
+	for _, scanning := range []bool{true, false} {
+		view := &BluetoothView{
+			Powered:  true,
+			Scanning: scanning,
+			Devices:  []BluetoothDevice{{Address: "40:C1:F6:D4:67:88", Name: "JBL Go 3"}},
+		}
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, "section-bluetooth", view); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		got := strings.Contains(buf.String(), `<details id="bluetooth-devices" class="player-card" open>`)
+		if got != scanning {
+			t.Errorf("scanning=%v: device list open = %v", scanning, got)
+		}
+	}
+}
+
+// Idiomorph matches nodes by id: without one, removing a row morphs every later row.
+func TestListRowsCarryIDs(t *testing.T) {
+	tmpl := LoadTemplates()
+	tests := []struct {
+		tmpl string
+		data any
+		want []string
+	}{
+		{"section-pulseaudio", &AudioView{
+			DefaultSink: &AudioOutput{Name: "sink0"},
+			Clients:     []AudioClient{{Index: 7, Name: "Playback"}, {Index: 9, Name: "Playback"}},
+		}, []string{`id="audio-client-7"`, `id="audio-client-9"`, `<details id="sink-dropdown"`}},
+		{"section-systemd", []ServiceView{{Name: "mpd.service", IsUser: true}, {Name: "mpd.service"}},
+			[]string{`id="service-user-mpd.service"`, `id="service-system-mpd.service"`}},
+		{"section-bluetooth", &BluetoothView{Devices: []BluetoothDevice{{Address: "40:C1:F6:D4:67:88"}}},
+			[]string{`id="bt-40:C1:F6:D4:67:88"`}},
+		{"mpris-tracklist", PlayerView{Name: "org.mpris.MediaPlayer2.mpd", Tracks: []TrackView{{Ref: "%2Ft%2F1"}, {Ref: "%2Ft%2F2"}}},
+			[]string{`id="track-org.mpris.MediaPlayer2.mpd-%2Ft%2F1"`, `id="track-org.mpris.MediaPlayer2.mpd-%2Ft%2F2"`}},
+	}
+	for _, tt := range tests {
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, tt.tmpl, tt.data); err != nil {
+			t.Fatalf("%s: %v", tt.tmpl, err)
+		}
+		for _, w := range tt.want {
+			if !strings.Contains(buf.String(), w) {
+				t.Errorf("%s: expected %s in:\n%s", tt.tmpl, w, buf.String())
+			}
+		}
+	}
+}
+
+// See the htmx:trigger note in odio.js.
+func TestOptimisticHandlersRunOnTrigger(t *testing.T) {
+	found := 0
+	err := fs.WalkDir(templatesFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := templatesFS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if !strings.Contains(line, `="optimistic`) {
+				continue
+			}
+			found++
+			attr := strings.TrimSpace(line)
+			if !strings.HasPrefix(attr, `hx-on::trigger="optimistic`) && !strings.HasPrefix(attr, `hx-on:change="optimisticSeek`) {
+				t.Errorf("%s:%d: optimistic handler not on htmx:trigger: %s", path, i+1, attr)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Fatal("no optimistic handler found in the templates")
+	}
+}
+
+// The volume an MPRIS player had before a mute is kept by the page, keyed by
+// player: rendered into the button it would be reset by every update, and the
+// unmute would then restore whatever the template says.
+func TestMprisMuteButtonNamesItsPlayer(t *testing.T) {
+	tmpl := LoadTemplates()
+	vol := 0.0
+	var buf bytes.Buffer
+	err := tmpl.ExecuteTemplate(&buf, "mpris-player", PlayerView{Name: "org.mpris.MediaPlayer2.mpd", Volume: &vol})
+	if err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, `data-player="org.mpris.MediaPlayer2.mpd"`) {
+		t.Errorf("mute button should name its player, got:\n%s", out)
+	}
+	if strings.Contains(out, "data-prev-volume") {
+		t.Errorf("the previous volume must not be rendered, got:\n%s", out)
 	}
 }

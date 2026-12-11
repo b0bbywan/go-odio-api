@@ -36,11 +36,6 @@ func (c *APIClient) GetServerInfo() (*ServerInfo, error) {
 	if err := c.get("/server", &v); err != nil {
 		return nil, err
 	}
-	if v.Backends.Power {
-		if power, err := c.GetPower(); err == nil {
-			v.Power = power
-		}
-	}
 	return &v, nil
 }
 
@@ -200,7 +195,7 @@ func playerDisplayName(p Player) string {
 	return name
 }
 
-func (c *APIClient) GetAudio() (*AudioData, error) {
+func (c *APIClient) GetAudio() (*AudioView, error) {
 	var raw struct {
 		Kind       string              `json:"kind"`
 		Clients    []AudioClient       `json:"clients"`
@@ -218,7 +213,7 @@ func (c *APIClient) GetAudio() (*AudioData, error) {
 			clients = append(clients, cl)
 		}
 	}
-	data := &AudioData{
+	data := &AudioView{
 		Kind:       raw.Kind,
 		Clients:    clients,
 		Outputs:    raw.Outputs,

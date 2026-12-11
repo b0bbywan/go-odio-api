@@ -31,13 +31,12 @@ func (p PowerStatus) RebootTitle() string {
 
 // ServerInfo represents the response from /server
 type ServerInfo struct {
-	Hostname   string       `json:"hostname"`
-	OSPlatform string       `json:"os_platform"`
-	OSVersion  string       `json:"os_version"`
-	APISW      string       `json:"api_sw"`
-	APIVersion string       `json:"api_version"`
-	Backends   Backends     `json:"backends"`
-	Power      *PowerStatus `json:"-"`
+	Hostname   string   `json:"hostname"`
+	OSPlatform string   `json:"os_platform"`
+	OSVersion  string   `json:"os_version"`
+	APISW      string   `json:"api_sw"`
+	APIVersion string   `json:"api_version"`
+	Backends   Backends `json:"backends"`
 }
 
 // Backends indicates which backends are enabled
@@ -239,15 +238,6 @@ func (f ProcessingFeature) Icon() string {
 	return processingMeta[f.Name].icon
 }
 
-// AudioData holds the combined audio state from GET /audio
-type AudioData struct {
-	Kind        string       // "pulseaudio" or "pipewire"
-	DefaultSink *AudioOutput // the output with default=true
-	Clients     []AudioClient
-	Outputs     []AudioOutput
-	Processing  []ProcessingFeature // nil when odio manages no processing
-}
-
 // Service represents a systemd service from /services
 type Service struct {
 	Name        string `json:"name"`
@@ -296,16 +286,16 @@ type BluetoothStatus struct {
 
 // DashboardView is the main view model for the dashboard page
 type DashboardView struct {
-	Title        string
-	ServerInfo   *ServerInfo
-	Players      []PlayerView
-	AudioData    *AudioData
-	Services     []ServiceView
-	Bluetooth    *BluetoothView
-	Upgrade      *UpgradeStatus
-	Input        *InputStatus
-	Admin        string
-	AdminProxied bool
+	Title      string
+	ServerInfo *ServerInfo
+	Players    []PlayerView
+	Audio      *AudioView
+	Services   []ServiceView
+	Bluetooth  *BluetoothView
+	Upgrade    *UpgradeStatus
+	Input      *InputStatus
+	Power      *PowerStatus
+	Admin      AdminLink
 }
 
 // PlayerView is a view-optimized version of Player for templates
@@ -351,6 +341,15 @@ type TrackView struct {
 	Label   string // track title, falling back to the ID's last segment
 	Artist  string
 	Current bool // matches the player's mpris:trackid
+}
+
+// AudioView holds the combined audio state from GET /audio
+type AudioView struct {
+	Kind        string       // "pulseaudio" or "pipewire"
+	DefaultSink *AudioOutput // the output with default=true
+	Clients     []AudioClient
+	Outputs     []AudioOutput
+	Processing  []ProcessingFeature // nil when odio manages no processing
 }
 
 // ServiceView is a view-optimized version of Service for templates

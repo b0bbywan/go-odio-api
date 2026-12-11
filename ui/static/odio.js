@@ -51,6 +51,8 @@ function goToPwa() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+	// Embedded in the PWA's iframe: no point promoting the PWA.
+	if (window.self !== window.top) return;
 	if (localStorage.getItem(PWA_PROMO_DISMISSED) === '1') return;
 	const el = document.getElementById('pwa-promo');
 	if (el) el.style.display = 'flex';
@@ -95,50 +97,12 @@ document.addEventListener('keydown', e => {
 // ── Tracklist view ──────────────────────────────────────────────────────────
 
 // data-view on the player card switches the media slot between cover and
-// tracklist (group-data-[view=tracklist]: variants drive visibility). Chosen
-// views are remembered by card id and reapplied after SSE swaps, like
-// detailsState; the entry is dropped when the tracklist no longer renders
-// (shrunk below 2 tracks) so the card can't restore into an empty slot.
-var tracklistViews = {};
-var tracklistScroll = {};
-
+// tracklist (group-data-[view=tracklist]: variants drive visibility). The morph
+// leaves the attribute alone, so the chosen view survives SSE updates.
 function toggleTracklistView(btn) {
 	const card = btn.closest('.player-card');
-	const next = card.dataset.view === 'tracklist' ? 'cover' : 'tracklist';
-	card.dataset.view = next;
-	tracklistViews[card.id] = next;
+	card.dataset.view = card.dataset.view === 'tracklist' ? 'cover' : 'tracklist';
 }
-
-// Swaps recreate the scroll container, so capture each tracklist's scrollTop
-// before the message and reapply it after the view is restored (a hidden
-// element has no scroll box — order matters).
-document.addEventListener('htmx:sseBeforeMessage', function() {
-	document.querySelectorAll('.player-card .tracklist').forEach(function(el) {
-		const card = el.closest('.player-card');
-		if (card) tracklistScroll[card.id] = el.scrollTop;
-	});
-});
-
-document.addEventListener('htmx:afterSwap', function() {
-	Object.keys(tracklistViews).forEach(function(id) {
-		const card = document.getElementById(id);
-		if (!card) return;
-		if (card.querySelector('.tracklist')) {
-			card.dataset.view = tracklistViews[id];
-		} else {
-			delete tracklistViews[id];
-		}
-	});
-	Object.keys(tracklistScroll).forEach(function(id) {
-		const card = document.getElementById(id);
-		const el = card && card.querySelector('.tracklist');
-		if (el) {
-			el.scrollTop = tracklistScroll[id];
-		} else {
-			delete tracklistScroll[id];
-		}
-	});
-});
 
 // ── Transport buttons ───────────────────────────────────────────────────────
 
@@ -172,9 +136,13 @@ function optimisticTogglePlayPause(button, playerName) {
 const revertPlayPause = optimisticTogglePlayPause;
 
 // Shuffle / loop are wired with HTMX (hx-post + hx-vals), but the button still
-// flips its visual state in this onclick handler so the icon doesn't lag behind
-// the SSE refresh. The previous state is stashed in a data attribute so the
-// hx-on::*-error revert can restore it without re-querying the server.
+// flips its visual state itself so the icon doesn't lag behind the SSE refresh.
+// The previous state is stashed in a data attribute so the hx-on::*-error
+// revert can restore it without re-querying the server.
+//
+// Optimistic handlers run on htmx:trigger, not click: hx-vals reads what they
+// set, and after a morph htmx re-registers hx-on, so a click handler would run
+// after the request is built.
 
 function optimisticToggleShuffle(btn) {
 	const prev = btn.dataset.shuffle === 'true';
@@ -245,8 +213,10 @@ function optimisticSeek(slider) {
 
 // Tick all seekers every 500 ms. Queries the live DOM each time so HTMX
 // section replacements are handled automatically without re-initialisation.
+// A seeker being dragged is left where the user holds it.
 function updatePositions() {
 	document.querySelectorAll('.seek-slider').forEach(slider => {
+		if (isSliderDragged(slider)) return;
 		const pos = Math.min(currentPos(slider), parseInt(slider.max));
 		slider.value = pos;
 		slider.previousElementSibling.textContent = fmtMicros(pos);
@@ -333,7 +303,7 @@ function openServicePanelInTab() {
 }
 
 function closeSinkDropdown() {
-	document.querySelectorAll('.sink-dropdown ul').forEach(ul => ul.classList.add('hidden'));
+	document.querySelectorAll('details.sink-dropdown').forEach(d => { d.open = false; });
 }
 
 // Close sink dropdown when clicking outside
@@ -343,58 +313,99 @@ document.addEventListener('click', function(e) {
 	}
 });
 
-// Preserve <details> open/closed state across SSE innerHTML swaps.
-// Capture state in sseBeforeMessage (fires before swap), restore in afterSwap.
-var detailsState = {};
-function captureDetailsState() {
-	document.querySelectorAll('details[id]').forEach(function(d) {
-		detailsState[d.id] = d.open;
-	});
+// ── Held sliders ────────────────────────────────────────────────────────────
+
+// Neither the seeker tick nor a morph moves a slider the user holds, nor for a
+// grace period after, until their change comes back rendered; the last value
+// refused meanwhile is applied when it ends.
+const SLIDER_GRACE_MS = 500; // the 200 ms batch, plus render and network
+let draggedSlider = null;
+const sliderGrace = new WeakMap(); // slider → timer of its grace period
+const deniedValue = new WeakMap(); // slider → server value refused while held
+
+function isSliderDragged(el) {
+	return el === draggedSlider;
 }
-document.addEventListener('htmx:sseBeforeMessage', captureDetailsState);
-document.addEventListener('htmx:afterSwap', function(e) {
-	// A request with hx-swap="none" fires afterSwap too, on its own element;
-	// restoring then would replay the state captured before the last message.
-	if (!e.detail.elt.hasAttribute('sse-swap')) return;
-	Object.keys(detailsState).forEach(function(id) {
-		var el = document.getElementById(id);
-		if (el && el.open !== detailsState[id]) {
-			el.open = detailsState[id];
-		}
-	});
-});
 
-// SSE only streams changes: after a reconnect (odio-api restart), re-fetch each
-// section so what was pushed while disconnected isn't lost.
-var sseDropped = false;
-document.addEventListener('htmx:sseError', function() { sseDropped = true; });
-document.addEventListener('htmx:sseOpen', function() {
-	if (!sseDropped) return;
-	sseDropped = false;
-	captureDetailsState();
-	document.querySelectorAll('[sse-swap^="section-"]').forEach(function(el) {
-		const name = el.getAttribute('sse-swap').slice('section-'.length);
-		if (name === 'power') return; // no /ui/sections/power route
-		if (el.querySelector('.sink-dropdown ul:not(.hidden)')) return; // same guard as SSE swaps
-		// source=el so afterSwap sees an sse-swap element and restores <details>.
-		htmx.ajax('GET', '/ui/sections/' + name, {source: el, target: el, swap: 'innerHTML'});
-	});
-});
+function isSliderHeld(el) {
+	return el === draggedSlider || sliderGrace.has(el);
+}
 
-// Open the bluetooth devices dropdown when a scan starts. The dropdown may not
-// exist yet (no devices), so we record the intent in detailsState — the same map
-// the preservation above uses — so it opens as soon as the first device renders,
-// and stays open as more stream in.
+function startSliderGrace(el) {
+	clearTimeout(sliderGrace.get(el));
+	sliderGrace.set(el, setTimeout(() => {
+		sliderGrace.delete(el);
+		if (el === draggedSlider) return;
+		if (deniedValue.has(el)) el.value = deniedValue.get(el);
+		deniedValue.delete(el);
+	}, SLIDER_GRACE_MS));
+}
+
+function isSlider(el) {
+	return el instanceof HTMLInputElement && el.type === 'range';
+}
+
+document.addEventListener('pointerdown', e => {
+	if (isSlider(e.target)) draggedSlider = e.target;
+}, true);
+
+function releaseSlider() {
+	if (!draggedSlider) return;
+	const el = draggedSlider;
+	draggedSlider = null;
+	startSliderGrace(el);
+}
+document.addEventListener('pointerup', releaseSlider, true);
+document.addEventListener('pointercancel', releaseSlider, true);
+// Alt-tab or a notification during a press: no pointerup reaches the page.
+window.addEventListener('blur', releaseSlider);
+
+// Keyboard steps never go through pointerdown.
+document.addEventListener('input', e => {
+	if (isSlider(e.target) && e.target !== draggedSlider) startSliderGrace(e.target);
+}, true);
+
+// ── SSE morph ───────────────────────────────────────────────────────────────
+
+// Attributes the user changes client-side: the morph must not reset them.
+const CLIENT_OWNED = {
+	open: el => el.tagName === 'DETAILS',
+	'data-view': el => el.classList.contains('player-card'),
+	value: el => isSliderHeld(el),
+};
+
+Idiomorph.defaults.callbacks.beforeAttributeUpdated = function(name, el) {
+	const owned = CLIENT_OWNED[name];
+	if (owned && owned(el)) return false;
+};
+
+// The value a held slider was denied is applied once it is let go. Not for a
+// seeker: its value is worked out from its position, never taken as rendered.
+Idiomorph.defaults.callbacks.beforeNodeMorphed = function(el, to) {
+	if (isSliderHeld(el) && !el.classList.contains('seek-slider') && to.hasAttribute('value')) {
+		deniedValue.set(el, to.getAttribute('value'));
+	}
+};
+
+// Back to the cover when the tracklist no longer renders (< 2 tracks).
+Idiomorph.defaults.callbacks.afterNodeMorphed = function(el) {
+	if (el.nodeType !== Node.ELEMENT_NODE || !el.classList.contains('player-card')) return;
+	if (el.dataset.view === 'tracklist' && !el.querySelector('.tracklist')) {
+		el.dataset.view = 'cover';
+	}
+};
+
+// Open the bluetooth devices dropdown when a scan starts (with no device yet,
+// the server renders it open).
 function openBluetoothDevices() {
-	detailsState['bluetooth-devices'] = true;
 	const el = document.getElementById('bluetooth-devices');
 	if (el) el.open = true;
 }
 
 // Bluetooth connect is synchronous and can take seconds; the section also
 // re-renders as a scan streams in, which would swap away the in-flight button.
-// Track connecting addresses and reapply the "Connecting…" state after each swap
-// (same idea as detailsState), clearing it once the row reports connected.
+// Track connecting addresses and reapply the "Connecting…" state after each swap,
+// clearing it once the row reports connected.
 var btConnecting = new Set();
 
 function btShowConnecting(btn) {
@@ -426,13 +437,6 @@ document.addEventListener('htmx:afterSwap', function() {
 	});
 });
 
-// Block SSE swaps on the audio section while the sink dropdown is open
-document.addEventListener('htmx:sseBeforeMessage', function(e) {
-	if (e.detail.elt && e.detail.elt.querySelector('.sink-dropdown ul:not(.hidden)')) {
-		e.preventDefault();
-	}
-});
-
 // Both icons are rendered in the button; toggling data-muted on the button
 // flips which one is visible via Tailwind's group-data-[muted=true]: variants.
 // Reverting an optimistic toggle is the same operation: flip data-muted again.
@@ -442,123 +446,46 @@ function optimisticToggleMute(button) {
 const revertMute = optimisticToggleMute;
 
 // MPRIS has no backend mute property: we simulate it by sending volume=0 and
-// remembering the previous volume in data-prev-volume so unmute can restore it.
+// remembering the previous volume so unmute can restore it. It is kept out of
+// the DOM, which the server re-renders, and in localStorage so it survives a
+// reload; the Map stands in where storage is blocked (an embedding page can
+// deny it). The entry goes away on unmute, so only muted players leave one.
+const PREV_VOLUME_KEY = 'odio.prev-volume.';
+const UNMUTE_FALLBACK_VOLUME = 0.66; // nothing remembered: never jump to full volume
+const prevVolumes = new Map();
+
+function rememberVolume(player, volume) {
+	prevVolumes.set(player, volume);
+	try { localStorage.setItem(PREV_VOLUME_KEY + player, volume); } catch { /* blocked */ }
+}
+
+function recallVolume(player) {
+	let volume = prevVolumes.get(player);
+	try {
+		volume = volume || parseFloat(localStorage.getItem(PREV_VOLUME_KEY + player));
+		localStorage.removeItem(PREV_VOLUME_KEY + player);
+	} catch { /* blocked */ }
+	prevVolumes.delete(player);
+	return volume > 0 && volume <= 1 ? volume : UNMUTE_FALLBACK_VOLUME;
+}
+
 // The sibling slider is moved optimistically so the change is immediate.
 // data-target-volume is read by the button's hx-vals to build the POST body.
 function optimisticToggleMuteMpris(button) {
 	const slider = button.parentElement.querySelector('.volume-slider');
 	if (!slider) return;
+	const player = button.dataset.player;
 	const isMuted = button.dataset.muted === 'true';
 	if (isMuted) {
-		const prev = parseFloat(button.dataset.prevVolume) || 1;
+		const prev = recallVolume(player);
 		slider.value = Math.round(prev * 100);
 		button.dataset.targetVolume = prev;
 	} else {
 		const current = parseInt(slider.value) / 100;
-		if (current > 0) button.dataset.prevVolume = current;
+		if (current > 0) rememberVolume(player, current);
 		slider.value = 0;
 		button.dataset.targetVolume = 0;
 	}
 	button.dataset.muted = isMuted ? 'false' : 'true';
 }
 const revertMuteMpris = optimisticToggleMuteMpris;
-
-// ── Volume sliders ──────────────────────────────────────────────────────────
-
-// After a change, the value the user set is held for this long: SSE events for
-// state that was already on its way must not overwrite it (they made the
-// slider flip back and forth before the server's value settled).
-const VOLUME_HOLD_MS = 1500;
-let lastVolumeSlider = null;
-let lastVolumeInput = 0;
-// Sections whose SSE swap was held back, re-fetched once the hold is over.
-const deferredSwaps = new Set();
-let refreshTimer = null;
-// The volume bar currently held down, if any.
-let pressedVolume = null;
-
-// While the button is down on a volume bar, its SSE swaps are held too: a swap
-// replaces the input and cancels the native drag. On release the hold restarts.
-document.addEventListener('pointerdown', function(e) {
-	if (e.button !== 0 || !e.target.closest) return;
-	const slider = e.target.closest('input.volume-slider');
-	if (!slider) return;
-	pressedVolume = slider;
-	lastVolumeSlider = slider;
-	lastVolumeInput = Date.now();
-});
-
-function releaseVolume() {
-	if (!pressedVolume) return;
-	pressedVolume = null;
-	lastVolumeInput = Date.now();
-	refreshDeferredSwaps();
-}
-document.addEventListener('pointerup', releaseVolume);
-document.addEventListener('pointercancel', releaseVolume);
-// Alt-tab or a notification during a press: no pointerup reaches the page.
-window.addEventListener('blur', releaseVolume);
-
-// Any change, keyboard included, starts the hold.
-document.addEventListener('input', function(e) {
-	if (e.target.matches && e.target.matches('input.volume-slider')) {
-		lastVolumeSlider = e.target;
-		lastVolumeInput = Date.now();
-	}
-});
-
-// Re-fetches the held sections once no drag is in progress and the hold is over.
-// Re-fetching after the hold gives the server's real state, not a stale event.
-function refreshDeferredSwaps() {
-	if (refreshTimer) clearTimeout(refreshTimer);
-	refreshTimer = null;
-	if (!deferredSwaps.size) return;
-	const wait = Math.max(0, lastVolumeInput + VOLUME_HOLD_MS - Date.now());
-	refreshTimer = setTimeout(function() {
-		refreshTimer = null;
-		if (pressedVolume) return; // released later: releaseVolume refreshes
-		if (Date.now() - lastVolumeInput < VOLUME_HOLD_MS) return refreshDeferredSwaps();
-		// Same guards as the reconnect path: keep <details> state, and leave a
-		// section alone while its sink dropdown is open.
-		captureDetailsState();
-		// A section whose sink dropdown is open stays deferred and is retried shortly.
-		const kept = [];
-		deferredSwaps.forEach(function(el) {
-			const name = el.getAttribute('sse-swap') || '';
-			if (!name.startsWith('section-')) return;
-			if (el.querySelector('.sink-dropdown ul:not(.hidden)')) { kept.push(el); return; }
-			htmx.ajax('GET', '/ui/sections/' + name.slice('section-'.length),
-				{source: el, target: el, swap: 'innerHTML'});
-		});
-		deferredSwaps.clear();
-		kept.forEach(function(el) { deferredSwaps.add(el); });
-		if (kept.length) refreshTimer = setTimeout(refreshDeferredSwaps, 1000);
-	}, wait + 50);
-}
-
-// Any swap, not only SSE, must not replace a volume slider that is held: the
-// deferred refresh may still be in flight when the user presses a bar again.
-document.addEventListener('htmx:beforeSwap', function(e) {
-	const tgt = e.detail.target;
-	// Section re-renders only (deferred refresh, reconnect), not the slider's own POST.
-	if (!tgt || !tgt.matches || !tgt.matches('[sse-swap^="section-"]')) return;
-	const held = (pressedVolume && tgt.contains(pressedVolume))
-		|| (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && tgt.contains(lastVolumeSlider));
-	if (!held) return;
-	e.detail.shouldSwap = false;
-	deferredSwaps.add(tgt);
-	refreshDeferredSwaps();
-});
-
-// Hold back an SSE swap that would replace the volume slider just changed.
-document.addEventListener('htmx:sseBeforeMessage', function(e) {
-	const elt = e.detail.elt;
-	if (!elt) return;
-	const held = (Date.now() - lastVolumeInput < VOLUME_HOLD_MS && lastVolumeSlider && elt.contains(lastVolumeSlider))
-		|| (pressedVolume && elt.contains(pressedVolume));
-	if (held) {
-		deferredSwaps.add(elt);
-		e.preventDefault();
-		refreshDeferredSwaps();
-	}
-});

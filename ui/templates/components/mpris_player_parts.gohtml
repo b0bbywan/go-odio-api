@@ -24,7 +24,7 @@
 <!-- Takes the cover's slot when the card's data-view is "tracklist" -->
 <div class="tracklist hidden group-data-[view=tracklist]:block">
 	{{ range .Tracks }}
-	<div class="tracklist-row{{ if .Current }} tracklist-current{{ end }}">
+	<div id="track-{{ $.Name }}-{{ .Ref }}" class="tracklist-row{{ if .Current }} tracklist-current{{ end }}">
 		<button class="tracklist-goto"
 				title="{{ if .Artist }}{{ .Artist }} – {{ end }}{{ .Label }}"
 				hx-post="/players/{{ $.Name }}/tracklist/goto/{{ .Ref }}"
@@ -77,7 +77,7 @@
 			hx-post="/players/{{ .Name }}/shuffle"
 			hx-swap="none"
 			hx-vals='js:{shuffle: this.dataset.shuffle === "true"}'
-			hx-on:click="optimisticToggleShuffle(this)"
+			hx-on::trigger="optimisticToggleShuffle(this)"
 			hx-on::response-error="revertShuffle(this)"
 			hx-on::send-error="revertShuffle(this)"
 			title="Shuffle {{ if .Shuffle }}on{{ else }}off{{ end }}">{{ template "icon-shuffle" }}</button>
@@ -90,7 +90,7 @@
 			data-playing="{{ eq .State "Playing" }}"
 			hx-post="/players/{{ .Name }}/play_pause"
 			hx-swap="none"
-			hx-on:click="optimisticTogglePlayPause(this, '{{ .Name }}')"
+			hx-on::trigger="optimisticTogglePlayPause(this, '{{ .Name }}')"
 			hx-on::response-error="revertPlayPause(this, '{{ .Name }}')"
 			hx-on::send-error="revertPlayPause(this, '{{ .Name }}')"
 			title="{{ if eq .State "Playing" }}Pause{{ else }}Play{{ end }}">
@@ -111,7 +111,7 @@
 			hx-post="/players/{{ .Name }}/loop"
 			hx-swap="none"
 			hx-vals='js:{loop: this.dataset.loop}'
-			hx-on:click="optimisticCycleLoop(this)"
+			hx-on::trigger="optimisticCycleLoop(this)"
 			hx-on::response-error="revertLoop(this)"
 			hx-on::send-error="revertLoop(this)"
 			title="Repeat: {{ .LoopStatus }}">

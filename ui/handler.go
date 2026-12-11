@@ -99,72 +99,30 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 			boolToInt(serverInfo.Backends.PulseAudio)+
 			boolToInt(serverInfo.Backends.Systemd))
 
-	// Build view data
+	// Build view data, fetching each section whose backend is enabled
+	b := serverInfo.Backends
 	data := DashboardView{
 		Title:      "Odio",
 		ServerInfo: serverInfo,
-	}
-	data.Admin, data.AdminProxied = h.adminLink()
-
-	// Conditionally fetch data based on enabled backends
-	if serverInfo.Backends.MPRIS {
-		logger.Debug("[ui] → API GET /players")
-		if players, err := h.client.GetPlayers(); err == nil {
-			data.Players = players
-			logger.Debug("[ui] ← API /players: %d players", len(players))
-		} else {
-			logger.Warn("[ui] Failed to fetch players: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.PulseAudio {
-		logger.Debug("[ui] → API GET /audio")
-		if audioData, err := h.client.GetAudio(); err == nil {
-			data.AudioData = audioData
-			logger.Debug("[ui] ← API /audio: %d clients, %d outputs", len(audioData.Clients), len(audioData.Outputs))
-		} else {
-			logger.Warn("[ui] Failed to fetch audio data: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Bluetooth {
-		logger.Debug("[ui] → API GET /bluetooth")
-		if bt, err := h.client.GetBluetoothStatus(); err == nil {
-			data.Bluetooth = bt
-			logger.Debug("[ui] ← API /bluetooth: powered=%v pairing=%v", bt.Powered, bt.PairingActive)
-		} else {
-			logger.Warn("[ui] Failed to fetch bluetooth status: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Systemd {
-		logger.Debug("[ui] → API GET /services")
-		if services, err := h.client.GetServices(); err == nil {
-			data.Services = services
-			logger.Debug("[ui] ← API /services: %d services", len(services))
-		} else {
-			logger.Warn("[ui] Failed to fetch services: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Upgrade {
-		logger.Debug("[ui] → API GET /upgrade")
-		if upgradeStatus, err := h.client.GetUpgrade(); err == nil {
-			data.Upgrade = upgradeStatus
-			logger.Debug("[ui] ← API /upgrade: available=%v", upgradeStatus.UpgradeAvailable)
-		} else {
-			logger.Warn("[ui] Failed to fetch upgrade status: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Input {
-		logger.Debug("[ui] → API GET /input")
-		if inputStatus, err := h.client.GetInput(); err == nil {
-			data.Input = inputStatus
-			logger.Debug("[ui] ← API /input: %d devices", len(inputStatus.Devices))
-		} else {
-			logger.Warn("[ui] Failed to fetch input status: %v", err)
-		}
+		Players: fetchSection(b.MPRIS, "/players", h.client.GetPlayers,
+			func(v []PlayerView) string { return fmt.Sprintf("%d players", len(v)) }),
+		Audio: fetchSection(b.PulseAudio, "/audio", h.client.GetAudio,
+			func(v *AudioView) string {
+				return fmt.Sprintf("%d clients, %d outputs", len(v.Clients), len(v.Outputs))
+			}),
+		Bluetooth: fetchSection(b.Bluetooth, "/bluetooth", h.client.GetBluetoothStatus,
+			func(v *BluetoothView) string {
+				return fmt.Sprintf("powered=%v pairing=%v", v.Powered, v.PairingActive)
+			}),
+		Services: fetchSection(b.Systemd, "/services", h.client.GetServices,
+			func(v []ServiceView) string { return fmt.Sprintf("%d services", len(v)) }),
+		Upgrade: fetchSection(b.Upgrade, "/upgrade", h.client.GetUpgrade,
+			func(v *UpgradeStatus) string { return fmt.Sprintf("available=%v", v.UpgradeAvailable) }),
+		Input: fetchSection(b.Input, "/input", h.client.GetInput,
+			func(v *InputStatus) string { return fmt.Sprintf("%d devices", len(v.Devices)) }),
+		Power: fetchSection(b.Power, "/power", h.client.GetPower,
+			func(v *PowerStatus) string { return fmt.Sprintf("reboot=%v power_off=%v", v.Reboot, v.PowerOff) }),
+		Admin: h.adminLink(),
 	}
 
 	// Render template
@@ -174,179 +132,78 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// MPRISSection renders just the MPRIS section (for HTMX updates)
-func (h *Handler) MPRISSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /players")
-	players, err := h.client.GetPlayers()
+// fetchSection returns what get fetches when the section's backend is enabled. A
+// failed fetch is logged and returns the zero value, so the page still renders
+// without the section.
+func fetchSection[T any](enabled bool, path string, get func() (T, error), summary func(T) string) T {
+	var zero T
+	if !enabled {
+		return zero
+	}
+	logger.Debug("[ui] → API GET %s", path)
+	v, err := get()
 	if err != nil {
-		logger.Error("[ui] Failed to fetch players: %v", err)
-		http.Error(w, "Failed to load players", http.StatusInternalServerError)
-		return
+		logger.Warn("[ui] Failed to fetch %s: %v", path, err)
+		return zero
 	}
-	logger.Debug("[ui] ← API /players: %d players", len(players))
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-mpris", players); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
+	logger.Debug("[ui] ← API %s: %s", path, summary(v))
+	return v
 }
 
-// AudioSection renders just the PulseAudio section (for HTMX updates)
-func (h *Handler) AudioSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /audio")
-	audioData, err := h.client.GetAudio()
-	if err != nil {
-		logger.Error("[ui] Failed to fetch audio data: %v", err)
-		http.Error(w, "Failed to load audio data", http.StatusInternalServerError)
-		return
-	}
-	logger.Debug("[ui] ← API /audio: %d clients, %d outputs", len(audioData.Clients), len(audioData.Outputs))
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-pulseaudio", audioData); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
-}
-
-// SystemdSection renders just the Systemd section (for HTMX updates)
-func (h *Handler) SystemdSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /services")
-	services, err := h.client.GetServices()
-	if err != nil {
-		logger.Error("[ui] Failed to fetch services: %v", err)
-		http.Error(w, "Failed to load services", http.StatusInternalServerError)
-		return
-	}
-	logger.Debug("[ui] ← API /services: %d services", len(services))
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-systemd", services); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
-}
-
-// BluetoothSection renders just the Bluetooth section (for HTMX updates)
-func (h *Handler) BluetoothSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /bluetooth")
-	btStatus, err := h.client.GetBluetoothStatus()
-	if err != nil {
-		logger.Error("[ui] Failed to fetch bluetooth status: %v", err)
-		http.Error(w, "Failed to load bluetooth status", http.StatusInternalServerError)
-		return
-	}
-	logger.Debug("[ui] ← API /bluetooth: powered=%v pairing=%v", btStatus.Powered, btStatus.PairingActive)
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-bluetooth", btStatus); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
-}
-
-// UpgradeSection renders just the upgrade badge (for HTMX updates)
-func (h *Handler) UpgradeSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /upgrade")
-	status, err := h.client.GetUpgrade()
-	if err != nil {
-		logger.Error("[ui] Failed to fetch upgrade status: %v", err)
-		http.Error(w, "Failed to load upgrade status", http.StatusInternalServerError)
-		return
-	}
-	logger.Debug("[ui] ← API /upgrade: available=%v", status.UpgradeAvailable)
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-upgrade", status); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
-}
-
-// InputSection renders just the remote controls badge (for HTMX updates)
-func (h *Handler) InputSection(w http.ResponseWriter, r *http.Request) {
-	logger.Debug("[ui] %s %s (HTMX section refresh)", r.Method, r.URL.Path)
-
-	logger.Debug("[ui] → API GET /input")
-	status, err := h.client.GetInput()
-	if err != nil {
-		logger.Error("[ui] Failed to fetch input status: %v", err)
-		http.Error(w, "Failed to load input status", http.StatusInternalServerError)
-		return
-	}
-	logger.Debug("[ui] ← API /input: %d devices", len(status.Devices))
-
-	if err := h.tmpl.ExecuteTemplate(w, "section-input", status); err != nil {
-		logger.Error("[ui] Template execution failed: %v", err)
-		http.Error(w, "Failed to render section", http.StatusInternalServerError)
-	}
-}
-
-// sseSection maps an event type to the SSE event name and the section data fetcher.
+// sseSection maps an event type to the SSE event name, the template rendering it
+// and the data fetcher.
 type sseSection struct {
 	name    string
-	fetchFn func(h *Handler) (string, any, error)
+	tmpl    string
+	fetch   func(c *APIClient) (any, error)
+	enabled func(b Backends) bool // nil: never in the connect snapshot
 }
 
-func fetchMPRIS(h *Handler) (string, any, error) {
-	players, err := h.client.GetPlayers()
-	return "section-mpris", players, err
+// fetchAs adapts a typed APIClient getter, as a method expression such as
+// (*APIClient).GetPlayers, to an sseSection fetcher.
+func fetchAs[T any](get func(*APIClient) (T, error)) func(*APIClient) (any, error) {
+	return func(c *APIClient) (any, error) { return get(c) }
 }
 
-func fetchAudio(h *Handler) (string, any, error) {
-	data, err := h.client.GetAudio()
-	return "section-pulseaudio", data, err
-}
-
-func fetchSystemd(h *Handler) (string, any, error) {
-	services, err := h.client.GetServices()
-	return "section-systemd", services, err
-}
-
-func fetchBluetooth(h *Handler) (string, any, error) {
-	status, err := h.client.GetBluetoothStatus()
-	return "section-bluetooth", status, err
-}
-
-func fetchUpgrade(h *Handler) (string, any, error) {
-	status, err := h.client.GetUpgrade()
-	return "section-upgrade", status, err
-}
-
-func fetchInput(h *Handler) (string, any, error) {
-	status, err := h.client.GetInput()
-	return "section-input", status, err
-}
-
-func fetchPower(h *Handler) (string, any, error) {
-	status, err := h.client.GetPower()
-	return "section-power", status, err
-}
-
-func fetchUpgradeRing(h *Handler) (string, any, error) {
-	status, err := h.client.GetUpgrade()
+func fetchUpgradeRun(c *APIClient) (any, error) {
+	status, err := c.GetUpgrade()
 	var run *UpgradeRun
 	if status != nil {
 		run = status.Run
 	}
-	return "upgrade-ring", run, err
+	return run, err
 }
 
 var (
-	mprisSection       = &sseSection{name: "section-mpris", fetchFn: fetchMPRIS}
-	audioSection       = &sseSection{name: "section-audio", fetchFn: fetchAudio}
-	systemdSection     = &sseSection{name: "section-systemd", fetchFn: fetchSystemd}
-	bluetoothSection   = &sseSection{name: "section-bluetooth", fetchFn: fetchBluetooth}
-	upgradeSection     = &sseSection{name: "section-upgrade", fetchFn: fetchUpgrade}
-	upgradeRingSection = &sseSection{name: "upgrade-progress", fetchFn: fetchUpgradeRing}
-	inputSection       = &sseSection{name: "section-input", fetchFn: fetchInput}
-	powerSection       = &sseSection{name: "section-power", fetchFn: fetchPower}
+	mprisSection = &sseSection{name: "section-mpris", tmpl: "section-mpris",
+		fetch:   fetchAs((*APIClient).GetPlayers),
+		enabled: func(b Backends) bool { return b.MPRIS }}
+	audioSection = &sseSection{name: "section-audio", tmpl: "section-pulseaudio",
+		fetch:   fetchAs((*APIClient).GetAudio),
+		enabled: func(b Backends) bool { return b.PulseAudio }}
+	systemdSection = &sseSection{name: "section-systemd", tmpl: "section-systemd",
+		fetch:   fetchAs((*APIClient).GetServices),
+		enabled: func(b Backends) bool { return b.Systemd }}
+	bluetoothSection = &sseSection{name: "section-bluetooth", tmpl: "section-bluetooth",
+		fetch:   fetchAs((*APIClient).GetBluetoothStatus),
+		enabled: func(b Backends) bool { return b.Bluetooth }}
+	upgradeSection = &sseSection{name: "section-upgrade", tmpl: "section-upgrade",
+		fetch:   fetchAs((*APIClient).GetUpgrade),
+		enabled: func(b Backends) bool { return b.Upgrade }}
+	upgradeRingSection = &sseSection{name: "upgrade-progress", tmpl: "upgrade-ring",
+		fetch: fetchUpgradeRun}
+	inputSection = &sseSection{name: "section-input", tmpl: "section-input",
+		fetch:   fetchAs((*APIClient).GetInput),
+		enabled: func(b Backends) bool { return b.Input }}
+	powerSection = &sseSection{name: "section-power", tmpl: "section-power",
+		fetch:   fetchAs((*APIClient).GetPower),
+		enabled: func(b Backends) bool { return b.Power }}
+
+	// Send order: a section before what it contains (upgrade-progress is in section-upgrade).
+	sseSections = []*sseSection{
+		bluetoothSection, audioSection, mprisSection, systemdSection,
+		upgradeSection, upgradeRingSection, inputSection, powerSection,
+	}
 
 	eventToSection = map[string]*sseSection{
 		events.TypePlayerUpdated:   mprisSection,
@@ -375,7 +232,8 @@ var (
 	}
 )
 
-// SSEEvents streams HTML section fragments as SSE events.
+// SSEEvents streams HTML section fragments as SSE events, opening with a snapshot
+// of the page's sections so what was emitted while disconnected is not lost.
 func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -387,19 +245,20 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	// Send headers now so EventSource opens (and re-fetches) without waiting for an event.
+	// Send headers now so EventSource opens without waiting for an event.
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	// Subscribe before the snapshot so no event is lost in between.
 	ch := h.broadcaster.Subscribe()
 	defer h.broadcaster.Unsubscribe(ch)
 
-	// Debounce: collect dirty sections, flush on tick
+	// Debounce: collect dirty sections, flush on tick.
 	const debounceInterval = 200 * time.Millisecond
 	ticker := time.NewTicker(debounceInterval)
 	defer ticker.Stop()
 
-	dirty := make(map[*sseSection]bool)
+	dirty := h.snapshotSections()
 
 	for {
 		select {
@@ -416,7 +275,10 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 				dirty[sec] = true
 			}
 		case <-ticker.C:
-			for sec := range dirty {
+			for _, sec := range sseSections {
+				if !dirty[sec] {
+					continue
+				}
 				if err := h.sendSection(w, flusher, sec); err != nil {
 					return
 				}
@@ -426,16 +288,31 @@ func (h *Handler) SSEEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) snapshotSections() map[*sseSection]bool {
+	dirty := make(map[*sseSection]bool)
+	info, err := h.client.GetServerInfo()
+	if err != nil {
+		logger.Warn("[ui/sse] no snapshot, failed to fetch server info: %v", err)
+		return dirty
+	}
+	for _, sec := range sseSections {
+		if sec.enabled != nil && sec.enabled(info.Backends) {
+			dirty[sec] = true
+		}
+	}
+	return dirty
+}
+
 func (h *Handler) sendSection(w http.ResponseWriter, flusher http.Flusher, sec *sseSection) error {
-	tmplName, data, err := sec.fetchFn(h)
+	data, err := sec.fetch(h.client)
 	if err != nil {
 		logger.Warn("[ui/sse] failed to fetch data for %s: %v", sec.name, err)
 		return nil // skip, don't close connection
 	}
 
 	var buf bytes.Buffer
-	if err := h.tmpl.ExecuteTemplate(&buf, tmplName, data); err != nil {
-		logger.Warn("[ui/sse] failed to render %s: %v", tmplName, err)
+	if err := h.tmpl.ExecuteTemplate(&buf, sec.tmpl, data); err != nil {
+		logger.Warn("[ui/sse] failed to render %s: %v", sec.tmpl, err)
 		return nil
 	}
 
