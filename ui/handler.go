@@ -122,8 +122,8 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 			func(v *InputStatus) string { return fmt.Sprintf("%d devices", len(v.Devices)) }),
 		Power: fetchSection(b.Power, "/power", h.client.GetPower,
 			func(v *PowerStatus) string { return fmt.Sprintf("reboot=%v power_off=%v", v.Reboot, v.PowerOff) }),
+		Admin: h.adminLink(),
 	}
-	data.Admin, data.AdminProxied = h.adminLink()
 
 	// Render template
 	if err := h.tmpl.ExecuteTemplate(w, "dashboard", data); err != nil {

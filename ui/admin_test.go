@@ -290,8 +290,9 @@ func TestAdminLink(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &Handler{admin: tt.admin, adminSocket: tt.socket}
-			if got, proxied := h.adminLink(); got != tt.want || proxied != tt.proxied {
-				t.Errorf("adminLink() = %q, %v, want %q, %v", got, proxied, tt.want, tt.proxied)
+			want := AdminLink{URL: tt.want, Proxied: tt.proxied}
+			if got := h.adminLink(); got != want {
+				t.Errorf("adminLink() = %+v, want %+v", got, want)
 			}
 		})
 	}
