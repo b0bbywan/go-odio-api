@@ -106,8 +106,8 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		ServerInfo: serverInfo,
 		Players: fetchSection(b.MPRIS, "/players", h.client.GetPlayers,
 			func(v []PlayerView) string { return fmt.Sprintf("%d players", len(v)) }),
-		AudioData: fetchSection(b.PulseAudio, "/audio", h.client.GetAudio,
-			func(v *AudioData) string {
+		Audio: fetchSection(b.PulseAudio, "/audio", h.client.GetAudio,
+			func(v *AudioView) string {
 				return fmt.Sprintf("%d clients, %d outputs", len(v.Clients), len(v.Outputs))
 			}),
 		Bluetooth: fetchSection(b.Bluetooth, "/bluetooth", h.client.GetBluetoothStatus,

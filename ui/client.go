@@ -195,7 +195,7 @@ func playerDisplayName(p Player) string {
 	return name
 }
 
-func (c *APIClient) GetAudio() (*AudioData, error) {
+func (c *APIClient) GetAudio() (*AudioView, error) {
 	var raw struct {
 		Kind       string              `json:"kind"`
 		Clients    []AudioClient       `json:"clients"`
@@ -213,7 +213,7 @@ func (c *APIClient) GetAudio() (*AudioData, error) {
 			clients = append(clients, cl)
 		}
 	}
-	data := &AudioData{
+	data := &AudioView{
 		Kind:       raw.Kind,
 		Clients:    clients,
 		Outputs:    raw.Outputs,
