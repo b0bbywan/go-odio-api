@@ -99,79 +99,53 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 			boolToInt(serverInfo.Backends.PulseAudio)+
 			boolToInt(serverInfo.Backends.Systemd))
 
-	// Build view data
+	// Build view data, fetching each section whose backend is enabled
+	b := serverInfo.Backends
 	data := DashboardView{
 		Title:      "Odio",
 		ServerInfo: serverInfo,
+		Players: fetchSection(b.MPRIS, "/players", h.client.GetPlayers,
+			func(v []PlayerView) string { return fmt.Sprintf("%d players", len(v)) }),
+		AudioData: fetchSection(b.PulseAudio, "/audio", h.client.GetAudio,
+			func(v *AudioData) string {
+				return fmt.Sprintf("%d clients, %d outputs", len(v.Clients), len(v.Outputs))
+			}),
+		Bluetooth: fetchSection(b.Bluetooth, "/bluetooth", h.client.GetBluetoothStatus,
+			func(v *BluetoothView) string {
+				return fmt.Sprintf("powered=%v pairing=%v", v.Powered, v.PairingActive)
+			}),
+		Services: fetchSection(b.Systemd, "/services", h.client.GetServices,
+			func(v []ServiceView) string { return fmt.Sprintf("%d services", len(v)) }),
+		Upgrade: fetchSection(b.Upgrade, "/upgrade", h.client.GetUpgrade,
+			func(v *UpgradeStatus) string { return fmt.Sprintf("available=%v", v.UpgradeAvailable) }),
+		Input: fetchSection(b.Input, "/input", h.client.GetInput,
+			func(v *InputStatus) string { return fmt.Sprintf("%d devices", len(v.Devices)) }),
 	}
 	data.Admin, data.AdminProxied = h.adminLink()
-
-	// Conditionally fetch data based on enabled backends
-	if serverInfo.Backends.MPRIS {
-		logger.Debug("[ui] → API GET /players")
-		if players, err := h.client.GetPlayers(); err == nil {
-			data.Players = players
-			logger.Debug("[ui] ← API /players: %d players", len(players))
-		} else {
-			logger.Warn("[ui] Failed to fetch players: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.PulseAudio {
-		logger.Debug("[ui] → API GET /audio")
-		if audioData, err := h.client.GetAudio(); err == nil {
-			data.AudioData = audioData
-			logger.Debug("[ui] ← API /audio: %d clients, %d outputs", len(audioData.Clients), len(audioData.Outputs))
-		} else {
-			logger.Warn("[ui] Failed to fetch audio data: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Bluetooth {
-		logger.Debug("[ui] → API GET /bluetooth")
-		if bt, err := h.client.GetBluetoothStatus(); err == nil {
-			data.Bluetooth = bt
-			logger.Debug("[ui] ← API /bluetooth: powered=%v pairing=%v", bt.Powered, bt.PairingActive)
-		} else {
-			logger.Warn("[ui] Failed to fetch bluetooth status: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Systemd {
-		logger.Debug("[ui] → API GET /services")
-		if services, err := h.client.GetServices(); err == nil {
-			data.Services = services
-			logger.Debug("[ui] ← API /services: %d services", len(services))
-		} else {
-			logger.Warn("[ui] Failed to fetch services: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Upgrade {
-		logger.Debug("[ui] → API GET /upgrade")
-		if upgradeStatus, err := h.client.GetUpgrade(); err == nil {
-			data.Upgrade = upgradeStatus
-			logger.Debug("[ui] ← API /upgrade: available=%v", upgradeStatus.UpgradeAvailable)
-		} else {
-			logger.Warn("[ui] Failed to fetch upgrade status: %v", err)
-		}
-	}
-
-	if serverInfo.Backends.Input {
-		logger.Debug("[ui] → API GET /input")
-		if inputStatus, err := h.client.GetInput(); err == nil {
-			data.Input = inputStatus
-			logger.Debug("[ui] ← API /input: %d devices", len(inputStatus.Devices))
-		} else {
-			logger.Warn("[ui] Failed to fetch input status: %v", err)
-		}
-	}
 
 	// Render template
 	if err := h.tmpl.ExecuteTemplate(w, "dashboard", data); err != nil {
 		logger.Error("[ui] Template execution failed: %v", err)
 		http.Error(w, "Failed to render page", http.StatusInternalServerError)
 	}
+}
+
+// fetchSection returns what get fetches when the section's backend is enabled. A
+// failed fetch is logged and returns the zero value, so the page still renders
+// without the section.
+func fetchSection[T any](enabled bool, path string, get func() (T, error), summary func(T) string) T {
+	var zero T
+	if !enabled {
+		return zero
+	}
+	logger.Debug("[ui] → API GET %s", path)
+	v, err := get()
+	if err != nil {
+		logger.Warn("[ui] Failed to fetch %s: %v", path, err)
+		return zero
+	}
+	logger.Debug("[ui] ← API %s: %s", path, summary(v))
+	return v
 }
 
 // MPRISSection renders just the MPRIS section (for HTMX updates)
