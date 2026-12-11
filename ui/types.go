@@ -295,17 +295,16 @@ type BluetoothStatus struct {
 
 // DashboardView is the main view model for the dashboard page
 type DashboardView struct {
-	Title        string
-	ServerInfo   *ServerInfo
-	Players      []PlayerView
-	AudioData    *AudioData
-	Services     []ServiceView
-	Bluetooth    *BluetoothView
-	Upgrade      *UpgradeStatus
-	Input        *InputStatus
-	Power        *PowerStatus
-	Admin        string
-	AdminProxied bool
+	Title      string
+	ServerInfo *ServerInfo
+	Players    []PlayerView
+	AudioData  *AudioData
+	Services   []ServiceView
+	Bluetooth  *BluetoothView
+	Upgrade    *UpgradeStatus
+	Input      *InputStatus
+	Power      *PowerStatus
+	Admin      AdminLink
 }
 
 // PlayerView is a view-optimized version of Player for templates

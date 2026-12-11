@@ -73,15 +73,15 @@
 						</span>
 						{{ end }}
 					</div>
-					{{ if .AdminProxied }}
-					<a href="{{ .Admin }}"
+					{{ if .Admin.Proxied }}
+					<a href="{{ .Admin.URL }}"
 					   class="hover:scale-110 transition-transform"
 					   title="Admin">{{ template "icon-settings" }}</a>
-					{{ else if .Admin }}
+					{{ else if .Admin.URL }}
 					<a href="#"
-					   onclick="openServiceUrl('{{ .Admin }}'); return false;"
+					   onclick="openServiceUrl('{{ .Admin.URL }}'); return false;"
 					   class="hover:scale-110 transition-transform"
-					   title="{{ .Admin }}">{{ template "icon-settings" }}</a>
+					   title="{{ .Admin.URL }}">{{ template "icon-settings" }}</a>
 					{{ end }}
 					{{ if .Power }}
 					<div class="flex items-center gap-1" sse-swap="section-power" hx-swap="morph:innerHTML">
