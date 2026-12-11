@@ -238,15 +238,6 @@ func (f ProcessingFeature) Icon() string {
 	return processingMeta[f.Name].icon
 }
 
-// AudioData holds the combined audio state from GET /audio
-type AudioData struct {
-	Kind        string       // "pulseaudio" or "pipewire"
-	DefaultSink *AudioOutput // the output with default=true
-	Clients     []AudioClient
-	Outputs     []AudioOutput
-	Processing  []ProcessingFeature // nil when odio manages no processing
-}
-
 // Service represents a systemd service from /services
 type Service struct {
 	Name        string `json:"name"`
@@ -298,7 +289,7 @@ type DashboardView struct {
 	Title      string
 	ServerInfo *ServerInfo
 	Players    []PlayerView
-	AudioData  *AudioData
+	Audio      *AudioView
 	Services   []ServiceView
 	Bluetooth  *BluetoothView
 	Upgrade    *UpgradeStatus
@@ -350,6 +341,15 @@ type TrackView struct {
 	Label   string // track title, falling back to the ID's last segment
 	Artist  string
 	Current bool // matches the player's mpris:trackid
+}
+
+// AudioView holds the combined audio state from GET /audio
+type AudioView struct {
+	Kind        string       // "pulseaudio" or "pipewire"
+	DefaultSink *AudioOutput // the output with default=true
+	Clients     []AudioClient
+	Outputs     []AudioOutput
+	Processing  []ProcessingFeature // nil when odio manages no processing
 }
 
 // ServiceView is a view-optimized version of Service for templates

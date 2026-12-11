@@ -12,7 +12,7 @@
 		{{ end }}
 		{{ if .ServerInfo.Backends.PulseAudio }}
 		<div sse-swap="section-audio" hx-swap="morph:innerHTML">
-			{{ template "section-pulseaudio" .AudioData }}
+			{{ template "section-pulseaudio" .Audio }}
 		</div>
 		{{ end }}
 	</div>

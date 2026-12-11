@@ -75,7 +75,7 @@ func TestSectionTemplates(t *testing.T) {
 		{
 			name:     "PulseAudio section",
 			template: "section-pulseaudio",
-			data: &AudioData{
+			data: &AudioView{
 				Kind: "pipewire",
 				DefaultSink: &AudioOutput{
 					Name:        "test-sink",
@@ -858,7 +858,7 @@ func TestAudioProcessingTemplate(t *testing.T) {
 
 	t.Run("not managed", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", &AudioData{DefaultSink: sink}); err != nil {
+		if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", &AudioView{DefaultSink: sink}); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(buf.String(), "audio-processing") {
@@ -867,7 +867,7 @@ func TestAudioProcessingTemplate(t *testing.T) {
 	})
 
 	var buf bytes.Buffer
-	data := &AudioData{DefaultSink: sink, Processing: []ProcessingFeature{
+	data := &AudioView{DefaultSink: sink, Processing: []ProcessingFeature{
 		{Name: "mono", State: "disabled"},
 		{Name: "network_sink", State: "error", Error: "no private LAN subnet to allow"},
 		{Name: "zeroconf_discover", State: "active"},
@@ -1528,7 +1528,7 @@ func TestListRowsCarryIDs(t *testing.T) {
 		data any
 		want []string
 	}{
-		{"section-pulseaudio", &AudioData{
+		{"section-pulseaudio", &AudioView{
 			DefaultSink: &AudioOutput{Name: "sink0"},
 			Clients:     []AudioClient{{Index: 7, Name: "Playback"}, {Index: 9, Name: "Playback"}},
 		}, []string{`id="audio-client-7"`, `id="audio-client-9"`, `<details id="sink-dropdown"`}},
