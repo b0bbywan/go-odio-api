@@ -1153,7 +1153,7 @@ func TestDashboardTemplate_AdminLink(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Admin: tt.admin, AdminProxied: tt.proxied}
+			view := DashboardView{Title: "Odio", ServerInfo: &ServerInfo{}, Admin: AdminLink{URL: tt.admin, Proxied: tt.proxied}}
 			if err := tmpl.ExecuteTemplate(&buf, "dashboard", view); err != nil {
 				t.Fatalf("ExecuteTemplate: %v", err)
 			}
