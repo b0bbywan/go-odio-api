@@ -4,13 +4,13 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
 func TestDevicePath(t *testing.T) {
 	tests := []struct {
 		address string
-		want    dbus.ObjectPath
+		want    dbusx.ObjectPath
 	}{
 		{"40:C1:F6:D4:67:88", "/org/bluez/hci0/dev_40_C1_F6_D4_67_88"},
 		{"aa:bb:cc:dd:ee:ff", "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"},
@@ -24,7 +24,7 @@ func TestDevicePath(t *testing.T) {
 
 func TestAddressFromPath(t *testing.T) {
 	tests := []struct {
-		path dbus.ObjectPath
+		path dbusx.ObjectPath
 		want string
 	}{
 		{"/org/bluez/hci0/dev_40_C1_F6_D4_67_88", "40:C1:F6:D4:67:88"},
@@ -75,14 +75,14 @@ func TestValidateAddress(t *testing.T) {
 }
 
 func TestParseInterfacesAdded(t *testing.T) {
-	devProps := map[string]dbus.Variant{
-		"Address": dbus.MakeVariant("40:C1:F6:D4:67:88"),
+	devProps := map[string]dbusx.Variant{
+		"Address": dbusx.MakeVariant("40:C1:F6:D4:67:88"),
 	}
 
 	t.Run("device interface", func(t *testing.T) {
-		sig := &dbus.Signal{Body: []interface{}{
-			dbus.ObjectPath("/org/bluez/hci0/dev_40_C1_F6_D4_67_88"),
-			map[string]map[string]dbus.Variant{BLUETOOTH_DEVICE: devProps},
+		sig := &dbusx.Signal{Body: []interface{}{
+			dbusx.ObjectPath("/org/bluez/hci0/dev_40_C1_F6_D4_67_88"),
+			map[string]map[string]dbusx.Variant{BLUETOOTH_DEVICE: devProps},
 		}}
 		path, props, ok := parseInterfacesAdded(sig)
 		if !ok {
@@ -97,9 +97,9 @@ func TestParseInterfacesAdded(t *testing.T) {
 	})
 
 	t.Run("non-device interface", func(t *testing.T) {
-		sig := &dbus.Signal{Body: []interface{}{
-			dbus.ObjectPath("/org/bluez/hci0"),
-			map[string]map[string]dbus.Variant{BLUETOOTH_ADAPTER: {}},
+		sig := &dbusx.Signal{Body: []interface{}{
+			dbusx.ObjectPath("/org/bluez/hci0"),
+			map[string]map[string]dbusx.Variant{BLUETOOTH_ADAPTER: {}},
 		}}
 		if _, _, ok := parseInterfacesAdded(sig); ok {
 			t.Error("expected ok=false for non-Device1 interface")
@@ -107,7 +107,7 @@ func TestParseInterfacesAdded(t *testing.T) {
 	})
 
 	t.Run("malformed body", func(t *testing.T) {
-		if _, _, ok := parseInterfacesAdded(&dbus.Signal{Body: []interface{}{"x"}}); ok {
+		if _, _, ok := parseInterfacesAdded(&dbusx.Signal{Body: []interface{}{"x"}}); ok {
 			t.Error("expected ok=false for short body")
 		}
 		if _, _, ok := parseInterfacesAdded(nil); ok {

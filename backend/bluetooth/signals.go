@@ -3,14 +3,13 @@ package bluetooth
 import (
 	"fmt"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
 // onSignal dispatches PropertiesChanged (adapter/device) and InterfacesAdded
 // (scan discovery) signals to their handlers.
-func (b *BluetoothBackend) onSignal(sig *dbus.Signal) {
+func (b *BluetoothBackend) onSignal(sig *dbusx.Signal) {
 	if sig.Name == DBUS_OBJ_MANAGER+".InterfacesAdded" {
 		if path, props, ok := parseInterfacesAdded(sig); ok {
 			b.handleDiscoveredDevice(path, props)
@@ -31,7 +30,7 @@ func (b *BluetoothBackend) onSignal(sig *dbus.Signal) {
 	}
 }
 
-func (b *BluetoothBackend) onDevicePropertiesChanged(path dbus.ObjectPath, changed map[string]dbus.Variant) {
+func (b *BluetoothBackend) onDevicePropertiesChanged(path dbusx.ObjectPath, changed map[string]dbusx.Variant) {
 	// Ignore the RSSI/TxPower churn a scan generates.
 	if !changedAny(changed, BT_STATE_CONNECTED, BT_STATE_PAIRED) {
 		return
@@ -71,7 +70,7 @@ func (b *BluetoothBackend) onDevicePropertiesChanged(path dbus.ObjectPath, chang
 	}
 }
 
-func (b *BluetoothBackend) onAdapterPropertiesChanged(changed map[string]dbus.Variant) {
+func (b *BluetoothBackend) onAdapterPropertiesChanged(changed map[string]dbusx.Variant) {
 	if powered, ok := extractMapBool(changed, BT_STATE_POWERED); ok {
 		b.onAdapterPoweredChanged(powered)
 	}
@@ -112,7 +111,7 @@ func (b *BluetoothBackend) onAdapterPoweredChanged(powered bool) {
 	b.cleanupPoweredState()
 }
 
-func filterSignal(sig *dbus.Signal) (map[string]dbus.Variant, string, error) {
+func filterSignal(sig *dbusx.Signal) (map[string]dbusx.Variant, string, error) {
 	if len(sig.Body) < 2 {
 		return nil, "", fmt.Errorf("signal from %s ignored: body too short", sig.Path)
 	}
@@ -122,7 +121,7 @@ func filterSignal(sig *dbus.Signal) (map[string]dbus.Variant, string, error) {
 		return nil, "", fmt.Errorf("failed to parse iface")
 	}
 
-	changed, ok := sig.Body[1].(map[string]dbus.Variant)
+	changed, ok := sig.Body[1].(map[string]dbusx.Variant)
 	if !ok {
 		return nil, "", fmt.Errorf("signal from %s ignored: body[1] is not map[string]Variant", sig.Path)
 	}
@@ -132,15 +131,15 @@ func filterSignal(sig *dbus.Signal) (map[string]dbus.Variant, string, error) {
 
 // parseInterfacesAdded extracts the device path and Device1 properties from an
 // InterfacesAdded signal. ok is false when the signal is not about a Device1.
-func parseInterfacesAdded(sig *dbus.Signal) (dbus.ObjectPath, map[string]dbus.Variant, bool) {
+func parseInterfacesAdded(sig *dbusx.Signal) (dbusx.ObjectPath, map[string]dbusx.Variant, bool) {
 	if sig == nil || len(sig.Body) < 2 {
 		return "", nil, false
 	}
-	path, ok := sig.Body[0].(dbus.ObjectPath)
+	path, ok := sig.Body[0].(dbusx.ObjectPath)
 	if !ok {
 		return "", nil, false
 	}
-	ifaces, ok := sig.Body[1].(map[string]map[string]dbus.Variant)
+	ifaces, ok := sig.Body[1].(map[string]map[string]dbusx.Variant)
 	if !ok {
 		return "", nil, false
 	}
@@ -151,14 +150,14 @@ func parseInterfacesAdded(sig *dbus.Signal) (dbus.ObjectPath, map[string]dbus.Va
 	return path, dev, true
 }
 
-func extractMapBool(v map[string]dbus.Variant, value BluetoothState) (bool, bool) {
+func extractMapBool(v map[string]dbusx.Variant, value BluetoothState) (bool, bool) {
 	if extractVar, ok := v[value.String()]; ok {
-		return extractBool(extractVar)
+		return dbusx.Extract[bool](extractVar)
 	}
 	return false, false
 }
 
-func changedAny(changed map[string]dbus.Variant, keys ...BluetoothState) bool {
+func changedAny(changed map[string]dbusx.Variant, keys ...BluetoothState) bool {
 	for _, k := range keys {
 		if _, ok := changed[k.String()]; ok {
 			return true
@@ -167,7 +166,7 @@ func changedAny(changed map[string]dbus.Variant, keys ...BluetoothState) bool {
 	return false
 }
 
-func changedKeys(changed map[string]dbus.Variant) []string {
+func changedKeys(changed map[string]dbusx.Variant) []string {
 	keys := make([]string, 0, len(changed))
 	for k := range changed {
 		keys = append(keys, k)
