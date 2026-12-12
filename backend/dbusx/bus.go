@@ -9,23 +9,25 @@ import (
 // Bus is one connection to a message bus, shared by every backend that talks
 // to that bus.
 type Bus struct {
-	conn *dbus.Conn
+	conn   *dbus.Conn
+	router *router
 }
 
 func ConnectSystem() (*Bus, error) {
-	conn, err := dbus.ConnectSystemBus()
-	if err != nil {
-		return nil, err
-	}
-	return &Bus{conn: conn}, nil
+	return connect(dbus.ConnectSystemBus)
 }
 
 func ConnectSession() (*Bus, error) {
-	conn, err := dbus.ConnectSessionBus()
+	return connect(dbus.ConnectSessionBus)
+}
+
+func connect(dial func(...dbus.ConnOption) (*dbus.Conn, error)) (*Bus, error) {
+	r := &router{}
+	conn, err := dial(dbus.WithSignalHandler(r))
 	if err != nil {
 		return nil, err
 	}
-	return &Bus{conn: conn}, nil
+	return &Bus{conn: conn, router: r}, nil
 }
 
 func (b *Bus) Close() error {

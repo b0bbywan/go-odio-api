@@ -2,7 +2,6 @@ package dbusx
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -38,9 +37,7 @@ func (o Object) CallTimeout(timeout time.Duration, method string, args ...any) *
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := o.obj.CallWithContext(ctx, method, 0, args...)
-	if errors.Is(c.Err, context.DeadlineExceeded) {
-		c.Err = &TimeoutError{}
-	}
+	c.Err = timeoutErr(c.Err)
 	return c
 }
 
