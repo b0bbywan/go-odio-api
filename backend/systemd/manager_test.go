@@ -12,7 +12,6 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
@@ -160,7 +159,6 @@ func TestRefreshServiceThroughManager(t *testing.T) {
 	s := &SystemdBackend{
 		userManager: m,
 		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}}},
-		cache:       cache.New[[]Service](0),
 	}
 	got, err := s.RefreshService("mpd.service", ScopeUser)
 	if err != nil {
@@ -184,9 +182,8 @@ func TestRefreshServiceMarksAMissingUnit(t *testing.T) {
 	s := &SystemdBackend{
 		userManager: m,
 		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}}},
-		cache:       cache.New[[]Service](0),
 	}
-	s.cache.Set(cacheKey, []Service{{Name: "mpd.service", Scope: ScopeUser, ActiveState: "active", Running: true, Enabled: true, Exists: true}})
+	s.cache.Store([]Service{{Name: "mpd.service", Scope: ScopeUser, ActiveState: "active", Running: true, Enabled: true, Exists: true}})
 
 	got, err := s.RefreshService("mpd.service", ScopeUser)
 	if err != nil {
