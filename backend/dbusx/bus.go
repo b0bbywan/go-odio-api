@@ -1,6 +1,7 @@
 package dbusx
 
 import (
+	"context"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -39,18 +40,27 @@ func (b *Bus) Close() error {
 type Client struct {
 	bus     *Bus
 	timeout time.Duration
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 func (b *Bus) Client(timeout time.Duration) *Client {
-	return &Client{bus: b, timeout: timeout}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Client{bus: b, timeout: timeout, ctx: ctx, cancel: cancel}
+}
+
+// Close fails the client's calls, in flight and to come, so a backend shutting
+// down doesn't wait out their deadlines. The shared connection stays open.
+func (c *Client) Close() {
+	c.cancel()
 }
 
 func (c *Client) Object(dest string, path dbus.ObjectPath) Object {
-	return Object{obj: c.bus.conn.Object(dest, path), timeout: c.timeout}
+	return Object{obj: c.bus.conn.Object(dest, path), ctx: c.ctx, timeout: c.timeout}
 }
 
 func (c *Client) busObject() Object {
-	return Object{obj: c.bus.conn.BusObject(), timeout: c.timeout}
+	return Object{obj: c.bus.conn.BusObject(), ctx: c.ctx, timeout: c.timeout}
 }
 
 func (c *Client) ListNames() ([]string, error) {

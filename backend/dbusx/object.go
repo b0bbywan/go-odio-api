@@ -25,6 +25,7 @@ func (e *TimeoutError) Error() string {
 // leaves the bus.
 type Object struct {
 	obj     dbus.BusObject
+	ctx     context.Context
 	timeout time.Duration
 }
 
@@ -34,7 +35,7 @@ func (o Object) Call(method string, args ...any) *dbus.Call {
 
 // CallTimeout overrides the client timeout for calls known to be slow.
 func (o Object) CallTimeout(timeout time.Duration, method string, args ...any) *dbus.Call {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(o.ctx, timeout)
 	defer cancel()
 	c := o.obj.CallWithContext(ctx, method, 0, args...)
 	c.Err = timeoutErr(c.Err)

@@ -162,11 +162,13 @@ func (c *Client) Subscribe(handler func(*dbus.Signal), matches ...Match) (*Subsc
 }
 
 func (c *Client) addMatch(m Match) error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 	return timeoutErr(c.bus.conn.AddMatchSignalContext(ctx, m.options()...))
 }
 
+// removeMatch ignores the client's Close: the rule lives on the shared
+// connection and has to go even when the backend is shutting down.
 func (c *Client) removeMatch(m Match) error {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()

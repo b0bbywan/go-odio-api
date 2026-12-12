@@ -1,6 +1,7 @@
 package dbusx
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -140,6 +141,36 @@ func TestCallTimeoutOverride(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("call took %s, override not applied", elapsed)
+	}
+}
+
+func TestClientCloseAbortsCalls(t *testing.T) {
+	name, _ := exportPeer(t)
+	c := sessionClient(t, time.Minute)
+	obj := c.Object(name, testPath)
+
+	failed := make(chan error, 1)
+	go func() {
+		_, err := obj.Get("odio.Unknown", "Name")
+		failed <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	c.Close()
+
+	select {
+	case err := <-failed:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("in-flight call error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight call outlived Close")
+	}
+
+	if _, err := obj.Get(testIface, "Name"); !errors.Is(err, context.Canceled) {
+		t.Errorf("call after Close error = %v, want context.Canceled", err)
+	}
+	if _, err := c.bus.Client(time.Second).Object(name, testPath).Get(testIface, "Name"); err != nil {
+		t.Errorf("another client of the bus broken by Close: %v", err)
 	}
 }
 
