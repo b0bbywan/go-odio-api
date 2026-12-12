@@ -3,12 +3,12 @@
 	<summary class="section-header">
 		<div class="flex items-center gap-2">
 			<h2 class="section-title flex items-center gap-2">{{ template "icon-volume" }} Audio Server</h2>
-			{{ if .Kind }}
+			{{ if and . .Kind }}
 			<span class="badge badge-blue text-xs">{{ .Kind }}</span>
 			{{ end }}
 		</div>
 		<div class="flex items-center gap-2">
-			{{ if .DefaultSink }}
+			{{ if and . .DefaultSink }}
 			<span class="badge {{ if .DefaultSink.Muted }}badge-red{{ else }}badge-blue{{ end }}">
 				{{ if .DefaultSink.Muted }}Muted{{ else }}{{ printf "%.0f%%" (mul .DefaultSink.Volume 100) }}{{ end }}
 			</span>
@@ -17,7 +17,7 @@
 		</div>
 	</summary>
 
-	{{ if .DefaultSink }}
+	{{ if and . .DefaultSink }}
 	{{ if .Processing }}
 	{{ template "audio-processing" .Processing }}
 	{{ end }}
