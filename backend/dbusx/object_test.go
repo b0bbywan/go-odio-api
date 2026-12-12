@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -178,5 +179,37 @@ func TestExport(t *testing.T) {
 	}
 	if got, _ := v.Value().(string); got != "self" {
 		t.Errorf("Get = %q, want self", got)
+	}
+}
+
+func TestExportIntrospectable(t *testing.T) {
+	c := sessionClient(t, time.Second)
+	peer := &fakePeer{props: map[string]dbus.Variant{}}
+	if err := c.Export(peer, testPath, DBUS_PROP_IFACE); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	obj := sessionClient(t, time.Second).Object(c.bus.conn.Names()[0], testPath)
+	introspect := func() string {
+		t.Helper()
+		var xml string
+		if err := obj.Store(&xml, DBUS_INTROSPECTABLE+".Introspect"); err != nil {
+			t.Fatalf("Introspect: %v", err)
+		}
+		return xml
+	}
+
+	xml := introspect()
+	for _, want := range []string{`<interface name="` + DBUS_PROP_IFACE + `">`, `<method name="GetAll">`} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("introspection misses %s:\n%s", want, xml)
+		}
+	}
+
+	if err := c.Export(nil, testPath, DBUS_PROP_IFACE); err != nil {
+		t.Fatalf("Export(nil): %v", err)
+	}
+	if xml := introspect(); strings.Contains(xml, DBUS_PROP_IFACE) {
+		t.Errorf("introspection still lists %s after removal:\n%s", DBUS_PROP_IFACE, xml)
 	}
 }
