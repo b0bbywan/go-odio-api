@@ -91,8 +91,8 @@ func (b *BluetoothBackend) PowerUp() error {
 
 func (b *BluetoothBackend) startListener() {
 	listener, err := b.bus.Subscribe(b.onSignal,
-		dbusx.Match{Interface: DBUS_PROP_IFACE, Member: "PropertiesChanged", Arg0: BLUETOOTH_ADAPTER},
-		dbusx.Match{Interface: DBUS_PROP_IFACE, Member: "PropertiesChanged", Arg0: BLUETOOTH_DEVICE},
+		dbusx.Match{Interface: dbusx.DBUS_PROP_IFACE, Member: dbusx.DBUS_PROP_CHANGED, Arg0: BLUETOOTH_ADAPTER},
+		dbusx.Match{Interface: dbusx.DBUS_PROP_IFACE, Member: dbusx.DBUS_PROP_CHANGED, Arg0: BLUETOOTH_DEVICE},
 		dbusx.Match{Sender: BLUETOOTH_PREFIX, Interface: DBUS_OBJ_MANAGER, Member: "InterfacesAdded"},
 	)
 	if err != nil {
@@ -365,7 +365,7 @@ func (b *BluetoothBackend) registerAgent() error {
 	}
 
 	agent := bluezAgent{backend: b}
-	if err := b.exportAgent(&agent); err != nil {
+	if err := b.bus.Export(&agent, agent.Path(), agent.Interface()); err != nil {
 		return err
 	}
 

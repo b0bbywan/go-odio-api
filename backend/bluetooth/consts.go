@@ -1,15 +1,14 @@
 package bluetooth
 
+import "github.com/b0bbywan/go-odio-api/backend/dbusx"
+
 const (
 	BLUETOOTH_PREFIX  = "org.bluez"
 	BLUETOOTH_ADAPTER = BLUETOOTH_PREFIX + ".Adapter1"
 	BLUETOOTH_DEVICE  = BLUETOOTH_PREFIX + ".Device1"
 
-	DBUS_INTERFACE      = "org.freedesktop.DBus"
-	DBUS_PROP_IFACE     = DBUS_INTERFACE + ".Properties"
-	DBUS_INTROSPECTABLE = DBUS_INTERFACE + ".Introspectable"
-	DBUS_OBJ_MANAGER    = DBUS_INTERFACE + ".ObjectManager"
-	MANAGED_OBJECTS     = DBUS_OBJ_MANAGER + ".GetManagedObjects"
+	DBUS_OBJ_MANAGER = dbusx.DBUS_INTERFACE + ".ObjectManager"
+	MANAGED_OBJECTS  = DBUS_OBJ_MANAGER + ".GetManagedObjects"
 
 	ADAPTER_START_DISCOVERY  = BLUETOOTH_ADAPTER + ".StartDiscovery"
 	ADAPTER_STOP_DISCOVERY   = BLUETOOTH_ADAPTER + ".StopDiscovery"
