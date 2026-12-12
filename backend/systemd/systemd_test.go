@@ -402,7 +402,8 @@ func TestCanExecute_UserScope(t *testing.T) {
 		listener: &Listener{
 			sysWatched: map[string]bool{},
 			userWatched: map[string]bool{
-				"managed.service": true,
+				"managed.service":                    true,
+				`pw-vol@Sendspin:\x2b10\x25.service`: true,
 			},
 		},
 	}
@@ -420,6 +421,26 @@ func TestCanExecute_UserScope(t *testing.T) {
 		{
 			name:      "unmanaged user unit blocked",
 			unitName:  "unmanaged.service",
+			wantError: true,
+		},
+		{
+			name:      "managed escaped template instance allowed",
+			unitName:  `pw-vol@Sendspin:\x2b10\x25.service`,
+			wantError: false,
+		},
+		{
+			name:      "unescaped instance of a managed one blocked",
+			unitName:  "pw-vol@Sendspin:+10%.service",
+			wantError: true,
+		},
+		{
+			name:      "shell substitution is not expanded",
+			unitName:  "pw-vol@$(systemd-escape 'Sendspin:+10%').service",
+			wantError: true,
+		},
+		{
+			name:      "template of a managed instance blocked",
+			unitName:  "pw-vol@.service",
 			wantError: true,
 		},
 	}
