@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/godbus/dbus/v5/introspect"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -41,29 +39,7 @@ func upsertDevice(devices []BluetoothDevice, d BluetoothDevice) []BluetoothDevic
 }
 
 func (b *BluetoothBackend) exportAgent(agent *bluezAgent) error {
-	path := agent.Path()
-	iface := agent.Interface()
-
-	// Export the agent object to D-Bus
-	if err := b.bus.Export(agent, path, iface); err != nil {
-		return err
-	}
-
-	// Export introspection data so BlueZ can discover the agent's methods
-	node := &introspect.Node{
-		Interfaces: []introspect.Interface{
-			introspect.IntrospectData,
-			{
-				Name:    iface,
-				Methods: introspect.Methods(agent),
-			},
-		},
-	}
-	return b.bus.Export(
-		introspect.NewIntrospectable(node),
-		path,
-		DBUS_INTROSPECTABLE,
-	)
+	return b.bus.Export(agent, agent.Path(), agent.Interface())
 }
 
 func (b *BluetoothBackend) getObj(prefix, path string) dbusx.Object {
