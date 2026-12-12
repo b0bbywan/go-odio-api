@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/introspect"
 )
 
 func ConnectSystem() (*Bus, error) {
@@ -55,7 +56,20 @@ func (c *Client) NameOwner(name string) (string, error) {
 	return owner, nil
 }
 
-// Export serves v's methods as iface at path; a nil v removes the export.
+// Export serves v's methods as iface at path, introspectable so peers such as
+// BlueZ can discover them; a nil v removes the export.
 func (c *Client) Export(v any, path dbus.ObjectPath, iface string) error {
-	return c.bus.conn.Export(v, path, iface)
+	if err := c.bus.conn.Export(v, path, iface); err != nil {
+		return err
+	}
+	var intro any
+	if v != nil {
+		intro = introspect.NewIntrospectable(&introspect.Node{
+			Interfaces: []introspect.Interface{
+				introspect.IntrospectData,
+				{Name: iface, Methods: introspect.Methods(v)},
+			},
+		})
+	}
+	return c.bus.conn.Export(intro, path, DBUS_INTROSPECTABLE)
 }
