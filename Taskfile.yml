@@ -33,7 +33,7 @@ tasks:
       - task --list
 
   install-tailwind:
-    desc: Download Tailwind CLI (only on supported architectures)
+    desc: Download Tailwind CLI
     run: once
     vars:
       TAILWIND_BINARY:
@@ -47,8 +47,8 @@ tasks:
     cmds:
       - |
         if [ -z "{{.TAILWIND_BINARY}}" ]; then
-          echo "⚠️  Tailwind CLI not available for $(uname -m), will use CDN"
-          exit 0
+          echo "❌ Tailwind CLI not available for $(uname -m)"
+          exit 1
         fi
         mkdir -p {{.BIN_DIR}}
         curl -sL https://github.com/tailwindlabs/tailwindcss/releases/download/{{.TAILWIND_VERSION}}/{{.TAILWIND_BINARY}} -o {{.BIN_DIR}}/tailwindcss
@@ -57,8 +57,8 @@ tasks:
     status:
       - test -f {{.BIN_DIR}}/tailwindcss
 
-  css-local:
-    desc: Build CSS locally (if Tailwind CLI available)
+  css:
+    desc: Build CSS with the Tailwind CLI
     deps: [install-tailwind]
     method: checksum
     sources:
@@ -70,49 +70,8 @@ tasks:
       - "{{.CSS_OUTPUT}}"
     cmds:
       - |
-        if [ ! -x {{.BIN_DIR}}/tailwindcss ]; then
-          echo "⚠️  Tailwind CLI not available, skipping local build"
-          exit 0
-        fi
         {{.BIN_DIR}}/tailwindcss -i {{.CSS_INPUT}} -o {{.CSS_OUTPUT}} --minify
         echo "✓ CSS compiled to {{.CSS_OUTPUT}}"
-
-  css-download:
-    desc: Download pre-built CSS from CDN (only if Tailwind CLI unavailable)
-    vars:
-      COMMIT_HASH:
-        sh: git rev-parse --short HEAD
-      BRANCH:
-        sh: git rev-parse --abbrev-ref HEAD
-      CSS_URL_COMMIT: https://bobbywan.me/odio-css/{{.BRANCH}}/{{.COMMIT_HASH}}.css
-      CSS_URL_LATEST: https://bobbywan.me/odio-css/{{.BRANCH}}/latest.css
-    status:
-      - test -x {{.BIN_DIR}}/tailwindcss  # Skip if we can compile locally
-    cmds:
-      - mkdir -p ui/static
-      - |
-        # Essayer d'abord le commit spécifique
-        echo "📥 Downloading CSS for {{.BRANCH}}/{{.COMMIT_HASH}}..."
-        if curl -fsSL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36" {{.CSS_URL_COMMIT}} -o {{.CSS_OUTPUT}}; then
-          echo "✅ CSS downloaded from {{.BRANCH}}/{{.COMMIT_HASH}}.css"
-          exit 0
-        fi
-
-        # Fallback sur latest.css
-        echo "⚠️  Commit-specific CSS not found, trying latest..."
-        if curl -fsSL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36" {{.CSS_URL_LATEST}} -o {{.CSS_OUTPUT}}; then
-          echo "✅ CSS downloaded from {{.BRANCH}}/latest.css"
-        else
-          echo "❌ No CSS found for {{.BRANCH}}"
-          echo "💡 CI may not have run yet on this branch"
-          exit 1
-        fi
-
-  css:
-    desc: Ensure CSS is available (generate locally or download from CDN)
-    cmds:
-      - task: css-local
-      - task: css-download
 
   css:watch:
     desc: Watch and recompile CSS on changes (development)

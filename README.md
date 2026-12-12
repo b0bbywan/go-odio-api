@@ -132,8 +132,6 @@ task package:all        # deb + rpm via nfpm
 task css:watch          # Tailwind watch mode
 ```
 
-Tailwind has no ARMv6 build, so on Pi B/Zero `task build` downloads the prebuilt CSS from `https://bobbywan.me/odio-css/` instead of compiling it. CSS is not committed.
-
 ## Contributing
 
 Early stage, expect bugs. Tell me what works on your setup and what doesn't, issues and PRs welcome on [GitHub](https://github.com/b0bbywan/go-odio-api).
