@@ -11,19 +11,6 @@ const (
 	MPRIS_PLAYER_IFACE    = MPRIS_PREFIX + ".Player"
 	MPRIS_TRACKLIST_IFACE = MPRIS_PREFIX + ".TrackList"
 
-	// D-Bus system constants
-	DBUS_INTERFACE  = "org.freedesktop.DBus"
-	DBUS_PROP_IFACE = "org.freedesktop.DBus.Properties"
-
-	// D-Bus method names
-	DBUS_LIST_NAMES_METHOD   = DBUS_INTERFACE + ".ListNames"
-	DBUS_PROP_GET            = DBUS_PROP_IFACE + ".Get"
-	DBUS_PROP_GET_ALL        = DBUS_PROP_IFACE + ".GetAll"
-	DBUS_PROP_SET            = DBUS_PROP_IFACE + ".Set"
-	DBUS_PROP_CHANGED_SIGNAL = DBUS_PROP_IFACE + ".PropertiesChanged"
-	DBUS_NAME_OWNER_CHANGED  = DBUS_INTERFACE + ".NameOwnerChanged"
-	DBUS_GET_NAME_OWNER      = DBUS_INTERFACE + ".GetNameOwner"
-
 	// MPRIS Player methods
 	MPRIS_METHOD_PLAY         = MPRIS_PLAYER_IFACE + ".Play"
 	MPRIS_METHOD_PAUSE        = MPRIS_PLAYER_IFACE + ".Pause"

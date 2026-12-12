@@ -51,7 +51,7 @@ func exportSilentPlayer(t *testing.T) string {
 
 	hang := make(chan struct{})
 	t.Cleanup(func() { close(hang) })
-	if err := conn.Export(&silentTracklistPlayer{hang: hang}, MPRIS_PATH, DBUS_PROP_IFACE); err != nil {
+	if err := conn.Export(&silentTracklistPlayer{hang: hang}, MPRIS_PATH, dbusx.DBUS_PROP_IFACE); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 
@@ -124,10 +124,10 @@ func TestCallTimeoutError(t *testing.T) {
 	defer b.Close()
 
 	start := time.Now()
-	_, err := b.getProperty(name, MPRIS_TRACKLIST_IFACE, "Tracks")
-	var timeoutErr *dbusTimeoutError
+	_, err := b.object(name).Get(MPRIS_TRACKLIST_IFACE, "Tracks")
+	var timeoutErr *dbusx.TimeoutError
 	if !errors.As(err, &timeoutErr) {
-		t.Fatalf("getProperty error = %v, want dbusTimeoutError", err)
+		t.Fatalf("Get error = %v, want dbusx.TimeoutError", err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("call took %s, deadline not enforced", elapsed)

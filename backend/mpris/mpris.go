@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
@@ -24,17 +22,10 @@ func New(ctx context.Context, cfg *config.MPRISConfig, buses *dbusx.Buses) (*MPR
 	if err != nil {
 		return nil, err
 	}
-	conn, err := dbus.ConnectSessionBus()
-	if err != nil {
-		return nil, err
-	}
-
 	return &MPRISBackend{
-		bus:     bus.Client(cfg.Timeout),
-		conn:    conn,
-		ctx:     ctx,
-		timeout: cfg.Timeout,
-		events:  make(chan events.Event, 64),
+		bus:    bus.Client(cfg.Timeout),
+		ctx:    ctx,
+		events: make(chan events.Event, 64),
 	}, nil
 }
 
@@ -101,7 +92,7 @@ func (m *MPRISBackend) ListPlayers() ([]Player, error) {
 	start := time.Now()
 
 	// List all bus names
-	names, err := m.listDBusNames()
+	names, err := m.bus.ListNames()
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +198,7 @@ func shouldAcceptPosition(p *Player, pos int64) bool {
 // UpdatePlayerProperties selectively updates player properties in the cache.
 // Mainly used by the listener to update cache upon receiving
 // D-Bus PropertiesChanged signals. Does NOT make D-Bus calls.
-func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string]dbus.Variant) error {
+func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string]dbusx.Variant) error {
 	var updated Player
 	found := false
 	ok := m.updatePlayers(func(players []Player) []Player {
@@ -227,23 +218,23 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 		for key, variant := range changed {
 			switch key {
 			case "PlaybackStatus":
-				if val, ok := extract[string](variant); ok {
+				if val, ok := dbusx.Extract[string](variant); ok {
 					players[i].PlaybackStatus = PlaybackStatus(val)
 				}
 			case "LoopStatus":
-				if val, ok := extract[string](variant); ok {
+				if val, ok := dbusx.Extract[string](variant); ok {
 					players[i].LoopStatus = LoopStatus(val)
 				}
 			case "Shuffle":
-				if val, ok := extract[bool](variant); ok {
+				if val, ok := dbusx.Extract[bool](variant); ok {
 					players[i].Shuffle = val
 				}
 			case "Volume":
-				if val, ok := extract[float64](variant); ok {
+				if val, ok := dbusx.Extract[float64](variant); ok {
 					players[i].Volume = &val
 				}
 			case "Metadata":
-				if metaMap, ok := extract[map[string]dbus.Variant](variant); ok {
+				if metaMap, ok := dbusx.Extract[map[string]dbusx.Variant](variant); ok {
 					oldTrackID := players[i].Metadata["mpris:trackid"]
 					players[i].Metadata = make(map[string]string)
 					for k, v := range metaMap {
@@ -258,11 +249,11 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 					}
 				}
 			case "Rate":
-				if val, ok := extract[float64](variant); ok {
+				if val, ok := dbusx.Extract[float64](variant); ok {
 					players[i].Rate = val
 				}
 			case "Position":
-				if val, ok := extract[int64](variant); ok && shouldAcceptPosition(&players[i], val) {
+				if val, ok := dbusx.Extract[int64](variant); ok && shouldAcceptPosition(&players[i], val) {
 					players[i].Position = val
 					players[i].PositionUpdatedAt = time.Now()
 				}
@@ -284,8 +275,8 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 }
 
 // UpdateProperty updates a single property of a player in the cache
-func (m *MPRISBackend) UpdateProperty(busName, property string, value dbus.Variant) error {
-	return m.UpdatePlayerProperties(busName, map[string]dbus.Variant{
+func (m *MPRISBackend) UpdateProperty(busName, property string, value dbusx.Variant) error {
+	return m.UpdatePlayerProperties(busName, map[string]dbusx.Variant{
 		property: value,
 	})
 }
@@ -510,7 +501,7 @@ func (m *MPRISBackend) SetPosition(busName, trackID string, position int64) erro
 	}
 
 	logger.Debug("[mpris] setting position to %d for %s", position, busName)
-	return m.callMethod(busName, MPRIS_METHOD_SET_POSITION, dbus.ObjectPath(trackID), position)
+	return m.callMethod(busName, MPRIS_METHOD_SET_POSITION, dbusx.ObjectPath(trackID), position)
 }
 
 // SetVolume sets the volume
@@ -568,10 +559,8 @@ func (m *MPRISBackend) InvalidateCache() {
 // waited for promptly. The listener goes before the heartbeat because a
 // handler may restart it, and events is closed only once neither can notify().
 func (m *MPRISBackend) Close() {
-	if m.conn != nil {
-		if err := m.conn.Close(); err != nil {
-			logger.Info("Failed to close D-Bus connection: %v", err)
-		}
+	if m.bus != nil {
+		m.bus.Close()
 	}
 	if m.listener != nil {
 		m.listener.Stop()
@@ -581,7 +570,6 @@ func (m *MPRISBackend) Close() {
 		m.heartbeat.Stop()
 		m.heartbeat = nil
 	}
-	m.conn = nil
 	close(m.events)
 }
 

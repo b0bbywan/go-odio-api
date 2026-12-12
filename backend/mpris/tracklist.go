@@ -6,8 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -72,7 +71,7 @@ func tracklistEnvelope(p Player) map[string]any {
 
 // tracklistMatches reports whether the player's cached tracklist has exactly
 // the given IDs in the same order.
-func (m *MPRISBackend) tracklistMatches(busName string, ids []dbus.ObjectPath) bool {
+func (m *MPRISBackend) tracklistMatches(busName string, ids []dbusx.ObjectPath) bool {
 	player, err := m.GetPlayerFromCache(busName)
 	if err != nil || len(player.Tracklist) != len(ids) {
 		return false
@@ -175,8 +174,8 @@ func (m *MPRISBackend) UpdateTrackMetadataInCache(busName, oldTrackID string, tr
 }
 
 // UpdateCanEditTracks handles CanEditTracks arriving via PropertiesChanged.
-func (m *MPRISBackend) UpdateCanEditTracks(busName string, variant dbus.Variant) error {
-	val, ok := extract[bool](variant)
+func (m *MPRISBackend) UpdateCanEditTracks(busName string, variant dbusx.Variant) error {
+	val, ok := dbusx.Extract[bool](variant)
 	if !ok {
 		return nil
 	}
@@ -243,7 +242,7 @@ func (m *MPRISBackend) GoTo(busName, trackRef string) error {
 	}
 
 	logger.Debug("[mpris] going to track %s for %s", trackID, busName)
-	return m.callMethod(busName, MPRIS_METHOD_GO_TO, dbus.ObjectPath(trackID))
+	return m.callMethod(busName, MPRIS_METHOD_GO_TO, dbusx.ObjectPath(trackID))
 }
 
 // AddTrack asks the player to add uri after afterTrack; empty afterTrack
@@ -281,7 +280,7 @@ func (m *MPRISBackend) AddTrack(busName, uri, afterTrack string, setAsCurrent bo
 	}
 
 	logger.Debug("[mpris] adding track %s after %s for %s", uri, afterTrack, busName)
-	return m.callMethod(busName, MPRIS_METHOD_ADD_TRACK, uri, dbus.ObjectPath(afterTrack), setAsCurrent)
+	return m.callMethod(busName, MPRIS_METHOD_ADD_TRACK, uri, dbusx.ObjectPath(afterTrack), setAsCurrent)
 }
 
 // RemoveTrack asks the player to remove the referenced track from its tracklist.
@@ -296,5 +295,5 @@ func (m *MPRISBackend) RemoveTrack(busName, trackRef string) error {
 	}
 
 	logger.Debug("[mpris] removing track %s for %s", trackID, busName)
-	return m.callMethod(busName, MPRIS_METHOD_REMOVE_TRACK, dbus.ObjectPath(trackID))
+	return m.callMethod(busName, MPRIS_METHOD_REMOVE_TRACK, dbusx.ObjectPath(trackID))
 }
