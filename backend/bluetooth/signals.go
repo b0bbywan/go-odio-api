@@ -1,8 +1,6 @@
 package bluetooth
 
 import (
-	"fmt"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -16,9 +14,9 @@ func (b *BluetoothBackend) onSignal(sig *dbusx.Signal) {
 		}
 		return
 	}
-	changed, iface, err := filterSignal(sig)
-	if err != nil {
-		logger.Debug("[bluetooth] signal filtered out: %v", err)
+	iface, changed, _, ok := dbusx.PropertiesChanged(sig)
+	if !ok {
+		logger.Debug("[bluetooth] malformed PropertiesChanged from %s ignored", sig.Path)
 		return
 	}
 	logger.Debug("[bluetooth] signal from %s (%s): changed properties=%v", sig.Path, iface, changedKeys(changed))
@@ -43,7 +41,7 @@ func (b *BluetoothBackend) onDevicePropertiesChanged(path dbusx.ObjectPath, chan
 		}
 	}()
 
-	if connected, ok := extractMapBool(changed, BT_STATE_CONNECTED); ok {
+	if connected, ok := dbusx.Prop[bool](changed, BT_STATE_CONNECTED.String()); ok {
 		logger.Info("[bluetooth] device %s Connected=%v", path, connected)
 		if connected {
 			b.cancelIdleTimer()
@@ -55,7 +53,7 @@ func (b *BluetoothBackend) onDevicePropertiesChanged(path dbusx.ObjectPath, chan
 		return
 	}
 
-	if paired, ok := extractMapBool(changed, BT_STATE_PAIRED); ok && paired {
+	if paired, ok := dbusx.Prop[bool](changed, BT_STATE_PAIRED.String()); ok && paired {
 		logger.Info("[bluetooth] device %s paired successfully", path)
 		if ok = b.trustDevice(path); !ok {
 			logger.Warn("[bluetooth] failed to trust device %s", path)
@@ -71,18 +69,18 @@ func (b *BluetoothBackend) onDevicePropertiesChanged(path dbusx.ObjectPath, chan
 }
 
 func (b *BluetoothBackend) onAdapterPropertiesChanged(changed map[string]dbusx.Variant) {
-	if powered, ok := extractMapBool(changed, BT_STATE_POWERED); ok {
+	if powered, ok := dbusx.Prop[bool](changed, BT_STATE_POWERED.String()); ok {
 		b.onAdapterPoweredChanged(powered)
 	}
 
-	if discoverable, ok := extractMapBool(changed, BT_STATE_DISCOVERABLE); ok {
+	if discoverable, ok := dbusx.Prop[bool](changed, BT_STATE_DISCOVERABLE.String()); ok {
 		logger.Debug("[bluetooth] adapter Discoverable=%v", discoverable)
 		b.updateStatus(func(s *BluetoothStatus) {
 			s.Discoverable = discoverable
 		})
 	}
 
-	if pairable, ok := extractMapBool(changed, BT_STATE_PAIRABLE); ok {
+	if pairable, ok := dbusx.Prop[bool](changed, BT_STATE_PAIRABLE.String()); ok {
 		logger.Debug("[bluetooth] adapter Pairable=%v", pairable)
 		b.updateStatus(func(s *BluetoothStatus) {
 			s.Pairable = pairable
@@ -111,35 +109,17 @@ func (b *BluetoothBackend) onAdapterPoweredChanged(powered bool) {
 	b.cleanupPoweredState()
 }
 
-func filterSignal(sig *dbusx.Signal) (map[string]dbusx.Variant, string, error) {
-	if len(sig.Body) < 2 {
-		return nil, "", fmt.Errorf("signal from %s ignored: body too short", sig.Path)
-	}
-
-	iface, ok := sig.Body[0].(string)
-	if !ok {
-		return nil, "", fmt.Errorf("failed to parse iface")
-	}
-
-	changed, ok := sig.Body[1].(map[string]dbusx.Variant)
-	if !ok {
-		return nil, "", fmt.Errorf("signal from %s ignored: body[1] is not map[string]Variant", sig.Path)
-	}
-
-	return changed, iface, nil
-}
-
 // parseInterfacesAdded extracts the device path and Device1 properties from an
 // InterfacesAdded signal. ok is false when the signal is not about a Device1.
 func parseInterfacesAdded(sig *dbusx.Signal) (dbusx.ObjectPath, map[string]dbusx.Variant, bool) {
-	if sig == nil || len(sig.Body) < 2 {
+	if sig == nil {
 		return "", nil, false
 	}
-	path, ok := sig.Body[0].(dbusx.ObjectPath)
+	path, ok := dbusx.Arg[dbusx.ObjectPath](sig, 0)
 	if !ok {
 		return "", nil, false
 	}
-	ifaces, ok := sig.Body[1].(map[string]map[string]dbusx.Variant)
+	ifaces, ok := dbusx.Arg[map[string]map[string]dbusx.Variant](sig, 1)
 	if !ok {
 		return "", nil, false
 	}
@@ -148,13 +128,6 @@ func parseInterfacesAdded(sig *dbusx.Signal) (dbusx.ObjectPath, map[string]dbusx
 		return "", nil, false
 	}
 	return path, dev, true
-}
-
-func extractMapBool(v map[string]dbusx.Variant, value BluetoothState) (bool, bool) {
-	if extractVar, ok := v[value.String()]; ok {
-		return dbusx.Extract[bool](extractVar)
-	}
-	return false, false
 }
 
 func changedAny(changed map[string]dbusx.Variant, keys ...BluetoothState) bool {
