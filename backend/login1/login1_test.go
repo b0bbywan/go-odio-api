@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 )
@@ -12,7 +13,7 @@ import (
 // --- Tests pour New() ---
 
 func TestNew_NilConfig(t *testing.T) {
-	b, err := New(context.Background(), nil)
+	b, err := New(context.Background(), nil, &dbusx.Buses{})
 	if err != nil {
 		t.Errorf("New(nil) should return nil error, got: %v", err)
 	}
@@ -23,7 +24,7 @@ func TestNew_NilConfig(t *testing.T) {
 
 func TestNew_DisabledConfig(t *testing.T) {
 	cfg := &config.Login1Config{Enabled: false}
-	b, err := New(context.Background(), cfg)
+	b, err := New(context.Background(), cfg, &dbusx.Buses{})
 	if err != nil {
 		t.Errorf("New(disabled) should return nil error, got: %v", err)
 	}
@@ -40,7 +41,7 @@ func TestNew_DisabledConfig_WithCapabilities(t *testing.T) {
 			CanPoweroff: true,
 		},
 	}
-	b, err := New(context.Background(), cfg)
+	b, err := New(context.Background(), cfg, &dbusx.Buses{})
 	if err != nil {
 		t.Errorf("New(disabled with capabilities) should return nil error, got: %v", err)
 	}
@@ -51,14 +52,14 @@ func TestNew_DisabledConfig_WithCapabilities(t *testing.T) {
 
 // --- Tests pour Close() ---
 
-func TestClose_NilConn(t *testing.T) {
-	b := &Login1Backend{conn: nil}
+func TestClose_ZeroValue(t *testing.T) {
+	b := &Login1Backend{}
 	// Should not panic
 	b.Close()
 }
 
 func TestClose_IdempotentAfterClose(t *testing.T) {
-	b := &Login1Backend{conn: nil}
+	b := &Login1Backend{}
 	// Multiple calls should not panic
 	b.Close()
 	b.Close()
@@ -168,24 +169,9 @@ func TestCapabilityError_ErrorMessage(t *testing.T) {
 	}
 }
 
-func TestDbusTimeoutError_ErrorMessage(t *testing.T) {
-	err := &dbusTimeoutError{}
-	msg := err.Error()
-	if msg == "" {
-		t.Error("dbusTimeoutError.Error() should not be empty")
-	}
-	expected := "D-Bus call timeout"
-	if msg != expected {
-		t.Errorf("dbusTimeoutError.Error() = %q, want %q", msg, expected)
-	}
-}
-
 // Compile-time assertions: these lines fail to compile if the types no longer
 // implement the error interface, making the intent explicit without triggering SA4023.
-var (
-	_ error = (*CapabilityError)(nil)
-	_ error = (*dbusTimeoutError)(nil)
-)
+var _ error = (*CapabilityError)(nil)
 
 // --- Tests pour les constantes ---
 

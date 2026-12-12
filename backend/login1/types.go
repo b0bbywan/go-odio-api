@@ -3,20 +3,18 @@ package login1
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/events"
 )
 
 // Login1Backend manages reboot and shutdown
 type Login1Backend struct {
-	conn    *dbus.Conn
-	ctx     context.Context
-	timeout time.Duration
+	bus *dbusx.Client
+	ctx context.Context
 
 	CanReboot   bool
 	CanPoweroff bool
