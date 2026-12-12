@@ -1,8 +1,7 @@
 package bluetooth
 
 import (
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -92,10 +91,10 @@ func (b *BluetoothBackend) cancelScanTimer() {
 // into the device list and pushes a discovery event. The list is reconciled with
 // BlueZ on the next real transition (connect/disconnect/pair) and when the scan
 // stops.
-func (b *BluetoothBackend) handleDiscoveredDevice(path dbus.ObjectPath, props map[string]dbus.Variant) {
+func (b *BluetoothBackend) handleDiscoveredDevice(path dbusx.ObjectPath, props map[string]dbusx.Variant) {
 	// Ignore devices belonging to another adapter.
 	if adapterVar, ok := props[BT_PROP_ADAPTER]; ok {
-		if ap, ok := adapterVar.Value().(dbus.ObjectPath); ok && string(ap) != BLUETOOTH_PATH {
+		if ap, ok := adapterVar.Value().(dbusx.ObjectPath); ok && string(ap) != BLUETOOTH_PATH {
 			return
 		}
 	}
