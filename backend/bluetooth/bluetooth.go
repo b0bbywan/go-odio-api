@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
@@ -29,7 +28,6 @@ func New(ctx context.Context, cfg *config.BluetoothConfig, buses *dbusx.Buses) (
 		idleTimeout:    cfg.IdleTimeout,
 		scanTimeout:    cfg.ScanTimeout,
 		powerOnStart:   cfg.PowerOnStart,
-		statusCache:    cache.New[BluetoothStatus](0), // no expiration
 		events:         make(chan events.Event, 16),
 	}
 
@@ -304,19 +302,13 @@ func (b *BluetoothBackend) Close() {
 }
 
 func (b *BluetoothBackend) GetStatus() BluetoothStatus {
-	const statusKey = "current"
-	status, ok := b.statusCache.Get(statusKey)
-	if !ok {
-		return BluetoothStatus{}
-	}
-	return status
+	return b.statusCache.Load()
 }
 
 func (b *BluetoothBackend) updateStatus(fn func(*BluetoothStatus)) {
-	const statusKey = "current"
-	status, _ := b.statusCache.Get(statusKey)
+	status := b.statusCache.Load()
 	fn(&status)
-	b.statusCache.Set(statusKey, status)
+	b.statusCache.Store(status)
 	b.notify(status)
 }
 
