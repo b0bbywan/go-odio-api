@@ -7,6 +7,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
@@ -14,17 +15,22 @@ import (
 )
 
 // New creates a new Bluetooth backend
-func New(ctx context.Context, cfg *config.BluetoothConfig) (*BluetoothBackend, error) {
+func New(ctx context.Context, cfg *config.BluetoothConfig, buses *dbusx.Buses) (*BluetoothBackend, error) {
 	if cfg == nil || !cfg.Enabled {
 		return nil, nil
 	}
 
+	bus, err := buses.System()
+	if err != nil {
+		return nil, err
+	}
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return nil, err
 	}
 
 	backend := BluetoothBackend{
+		bus:            bus.Client(cfg.Timeout),
 		conn:           conn,
 		ctx:            ctx,
 		timeout:        cfg.Timeout,
@@ -93,24 +99,21 @@ func (b *BluetoothBackend) PowerUp() error {
 }
 
 func (b *BluetoothBackend) startListener() {
-	rules := []string{
-		fmt.Sprintf("type='signal',interface='%s',member='PropertiesChanged',arg0='%s'", DBUS_PROP_IFACE, BLUETOOTH_ADAPTER),
-		fmt.Sprintf("type='signal',interface='%s',member='PropertiesChanged',arg0='%s'", DBUS_PROP_IFACE, BLUETOOTH_DEVICE),
-		fmt.Sprintf("type='signal',sender='%s',interface='%s',member='InterfacesAdded'", BLUETOOTH_PREFIX, DBUS_OBJ_MANAGER),
-	}
-	listener := NewDBusListener(b.conn, b.ctx, rules, b.onSignal)
-	if err := listener.Start(); err != nil {
-		listener.Stop()
+	listener, err := b.bus.Subscribe(b.onSignal,
+		dbusx.Match{Interface: DBUS_PROP_IFACE, Member: "PropertiesChanged", Arg0: BLUETOOTH_ADAPTER},
+		dbusx.Match{Interface: DBUS_PROP_IFACE, Member: "PropertiesChanged", Arg0: BLUETOOTH_DEVICE},
+		dbusx.Match{Sender: BLUETOOTH_PREFIX, Interface: DBUS_OBJ_MANAGER, Member: "InterfacesAdded"},
+	)
+	if err != nil {
 		logger.Warn("[bluetooth] failed to start listener: %v", err)
 		return
 	}
 	b.listener = listener
-	go listener.Listen()
 }
 
 func (b *BluetoothBackend) stopListener() {
 	if b.listener != nil {
-		b.listener.Stop()
+		b.listener.Close()
 		b.listener = nil
 	}
 }
