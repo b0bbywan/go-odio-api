@@ -55,16 +55,7 @@ func (l *Listener) handleSignal(sig *dbusx.Signal) {
 
 // handlePropertiesChanged processes MPRIS property changes
 func (l *Listener) handlePropertiesChanged(sig *dbusx.Signal) {
-	// Body[0] = interface name
-	// Body[1] = changed properties (map[string]Variant)
-	// Body[2] = invalidated properties ([]string)
-
-	iface, ok := dbusx.Arg[string](sig, 0)
-	if !ok {
-		return
-	}
-
-	changed, ok := dbusx.Arg[map[string]dbusx.Variant](sig, 1)
+	iface, changed, invalidated, ok := dbusx.PropertiesChanged(sig)
 	if !ok {
 		return
 	}
@@ -88,12 +79,12 @@ func (l *Listener) handlePropertiesChanged(sig *dbusx.Signal) {
 		// changed value or a bare invalidation. Skipping when the IDs match
 		// the cache keeps players that emit both from doubling up.
 		if v, ok := changed["Tracks"]; ok {
-			if ids, ok := v.Value().([]dbusx.ObjectPath); ok && !l.backend.tracklistMatches(busName, ids) {
+			if ids, ok := dbusx.Extract[[]dbusx.ObjectPath](v); ok && !l.backend.tracklistMatches(busName, ids) {
 				l.refreshTracklist(busName, ids)
 			}
 			return
 		}
-		if invalidated, ok := dbusx.Arg[[]string](sig, 2); ok && slices.Contains(invalidated, "Tracks") {
+		if slices.Contains(invalidated, "Tracks") {
 			l.refetchTracklist(busName)
 		}
 		return
@@ -103,37 +94,35 @@ func (l *Listener) handlePropertiesChanged(sig *dbusx.Signal) {
 	}
 
 	// Check if PlaybackStatus changed for deduplication
-	if statusVar, hasStatus := changed["PlaybackStatus"]; hasStatus {
-		if status, ok := dbusx.Extract[string](statusVar); ok {
-			newStatus := PlaybackStatus(status)
+	if status, ok := dbusx.Prop[string](changed, "PlaybackStatus"); ok {
+		newStatus := PlaybackStatus(status)
 
-			// Deduplication
-			l.lastStateMu.RLock()
-			lastStatus := l.lastState[busName]
-			l.lastStateMu.RUnlock()
+		// Deduplication
+		l.lastStateMu.RLock()
+		lastStatus := l.lastState[busName]
+		l.lastStateMu.RUnlock()
 
-			if lastStatus != newStatus {
-				l.lastStateMu.Lock()
-				l.lastState[busName] = newStatus
-				l.lastStateMu.Unlock()
+		if lastStatus != newStatus {
+			l.lastStateMu.Lock()
+			l.lastState[busName] = newStatus
+			l.lastStateMu.Unlock()
 
-				logger.Debug("[mpris] player %s changed status: %s -> %s", busName, lastStatus, newStatus)
+			logger.Debug("[mpris] player %s changed status: %s -> %s", busName, lastStatus, newStatus)
 
-				// Refresh Position alongside the status change so the SSE
-				// we're about to broadcast carries a fresh timestamp. The
-				// heartbeat only polls every 5 s, so without this the client
-				// receives the cached position (up to 5 s stale) and jumps
-				// when its interpolation snaps back to that older anchor.
-				if posVariant, err := l.backend.object(busName).Get(MPRIS_PLAYER_IFACE, "Position"); err == nil {
-					if _, ok := changed["Position"]; !ok {
-						changed["Position"] = posVariant
-					}
+			// Refresh Position alongside the status change so the SSE
+			// we're about to broadcast carries a fresh timestamp. The
+			// heartbeat only polls every 5 s, so without this the client
+			// receives the cached position (up to 5 s stale) and jumps
+			// when its interpolation snaps back to that older anchor.
+			if posVariant, err := l.backend.object(busName).Get(MPRIS_PLAYER_IFACE, "Position"); err == nil {
+				if _, ok := changed["Position"]; !ok {
+					changed["Position"] = posVariant
 				}
+			}
 
-				// If player switches to Playing, ensure heartbeat is running
-				if newStatus == StatusPlaying {
-					l.backend.heartbeat.Start()
-				}
+			// If player switches to Playing, ensure heartbeat is running
+			if newStatus == StatusPlaying {
+				l.backend.heartbeat.Start()
 			}
 		}
 	}
@@ -161,13 +150,13 @@ func (l *Listener) handleNameOwnerChanged(sig *dbusx.Signal) {
 		return
 	}
 
-	busName, ok := sig.Body[0].(string)
+	busName, ok := dbusx.Arg[string](sig, 0)
 	if !ok || !strings.HasPrefix(busName, MPRIS_PREFIX+".") {
 		return
 	}
 
-	oldOwner, _ := sig.Body[1].(string)
-	newOwner, _ := sig.Body[2].(string)
+	oldOwner, _ := dbusx.Arg[string](sig, 1)
+	newOwner, _ := dbusx.Arg[string](sig, 2)
 
 	if oldOwner == "" && newOwner != "" {
 		// New player appeared
@@ -220,7 +209,7 @@ func (l *Listener) refetchTracklist(busName string) {
 		logger.Debug("[mpris] failed to fetch Tracks for %s: %v", busName, err)
 		return
 	}
-	ids, ok := v.Value().([]dbusx.ObjectPath)
+	ids, ok := dbusx.Extract[[]dbusx.ObjectPath](v)
 	if !ok {
 		return
 	}
