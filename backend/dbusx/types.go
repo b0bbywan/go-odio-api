@@ -27,3 +27,15 @@ type Object struct {
 	obj     dbus.BusObject
 	timeout time.Duration
 }
+
+// The godbus types backends handle, so they only import dbusx.
+type (
+	ObjectPath = dbus.ObjectPath
+	Variant    = dbus.Variant
+	Signal     = dbus.Signal
+	Error      = dbus.Error
+)
+
+func MakeVariant(v any) Variant {
+	return dbus.MakeVariant(v)
+}
