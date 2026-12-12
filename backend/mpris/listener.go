@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -38,7 +36,7 @@ func (l *Listener) Start() error {
 }
 
 // handleSignal processes a D-Bus signal
-func (l *Listener) handleSignal(sig *dbus.Signal) {
+func (l *Listener) handleSignal(sig *dbusx.Signal) {
 	logger.Debug("[mpris] received signal: %s from %s", sig.Name, sig.Sender)
 	switch sig.Name {
 	case DBUS_PROP_CHANGED_SIGNAL:
@@ -56,7 +54,7 @@ func (l *Listener) handleSignal(sig *dbus.Signal) {
 }
 
 // handlePropertiesChanged processes MPRIS property changes
-func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
+func (l *Listener) handlePropertiesChanged(sig *dbusx.Signal) {
 	// Body[0] = interface name
 	// Body[1] = changed properties (map[string]Variant)
 	// Body[2] = invalidated properties ([]string)
@@ -66,7 +64,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 		return
 	}
 
-	changed, ok := dbusx.Arg[map[string]dbus.Variant](sig, 1)
+	changed, ok := dbusx.Arg[map[string]dbusx.Variant](sig, 1)
 	if !ok {
 		return
 	}
@@ -90,7 +88,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 		// changed value or a bare invalidation. Skipping when the IDs match
 		// the cache keeps players that emit both from doubling up.
 		if v, ok := changed["Tracks"]; ok {
-			if ids, ok := v.Value().([]dbus.ObjectPath); ok && !l.backend.tracklistMatches(busName, ids) {
+			if ids, ok := v.Value().([]dbusx.ObjectPath); ok && !l.backend.tracklistMatches(busName, ids) {
 				l.refreshTracklist(busName, ids)
 			}
 			return
@@ -154,7 +152,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 }
 
 // handleNameOwnerChanged detects when a player appears or disappears
-func (l *Listener) handleNameOwnerChanged(sig *dbus.Signal) {
+func (l *Listener) handleNameOwnerChanged(sig *dbusx.Signal) {
 	// Body[0] = bus name
 	// Body[1] = old owner
 	// Body[2] = new owner
@@ -189,7 +187,7 @@ func (l *Listener) handleNameOwnerChanged(sig *dbus.Signal) {
 // resolveSender maps a signal's unique-name sender to a cached busName.
 // Dropping unknown senders is the safety net for the broad interface+path
 // match rule, which delivers TrackList signals from any sender.
-func (l *Listener) resolveSender(sig *dbus.Signal) string {
+func (l *Listener) resolveSender(sig *dbusx.Signal) string {
 	busName := l.backend.findPlayerByUniqueName(sig.Sender)
 	if busName == "" {
 		logger.Debug("[mpris] dropping %s from unknown sender %s", sig.Name, sig.Sender)
@@ -199,7 +197,7 @@ func (l *Listener) resolveSender(sig *dbus.Signal) string {
 
 // refreshTracklist replaces a player's cached tracklist from a list of IDs,
 // fetching their metadata in one call (IDs only on failure).
-func (l *Listener) refreshTracklist(busName string, ids []dbus.ObjectPath) {
+func (l *Listener) refreshTracklist(busName string, ids []dbusx.ObjectPath) {
 	tracks := tracksFromIDs(ids)
 	if len(ids) > 0 {
 		if metas, err := newPlayer(l.backend, busName).getTracksMetadata(ids); err == nil {
@@ -222,7 +220,7 @@ func (l *Listener) refetchTracklist(busName string) {
 		logger.Debug("[mpris] failed to fetch Tracks for %s: %v", busName, err)
 		return
 	}
-	ids, ok := v.Value().([]dbus.ObjectPath)
+	ids, ok := v.Value().([]dbusx.ObjectPath)
 	if !ok {
 		return
 	}
@@ -233,7 +231,7 @@ func (l *Listener) refetchTracklist(busName string) {
 
 // handleTrackListSignal dispatches TrackList signals once the sender is
 // resolved to a cached player.
-func (l *Listener) handleTrackListSignal(busName string, sig *dbus.Signal) {
+func (l *Listener) handleTrackListSignal(busName string, sig *dbusx.Signal) {
 	switch sig.Name {
 	case MPRIS_SIGNAL_TRACKLIST_REPLACED:
 		l.handleTrackListReplaced(busName, sig)
@@ -248,8 +246,8 @@ func (l *Listener) handleTrackListSignal(busName string, sig *dbus.Signal) {
 
 // handleTrackListReplaced processes a wholesale tracklist replacement.
 // Body[0] = new track IDs; Body[1] = current track (unused)
-func (l *Listener) handleTrackListReplaced(busName string, sig *dbus.Signal) {
-	ids, ok := dbusx.Arg[[]dbus.ObjectPath](sig, 0)
+func (l *Listener) handleTrackListReplaced(busName string, sig *dbusx.Signal) {
+	ids, ok := dbusx.Arg[[]dbusx.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
@@ -259,12 +257,12 @@ func (l *Listener) handleTrackListReplaced(busName string, sig *dbus.Signal) {
 
 // handleTrackAdded processes a track insertion.
 // Body[0] = track metadata; Body[1] = the track it was inserted after
-func (l *Listener) handleTrackAdded(busName string, sig *dbus.Signal) {
-	meta, ok := dbusx.Arg[map[string]dbus.Variant](sig, 0)
+func (l *Listener) handleTrackAdded(busName string, sig *dbusx.Signal) {
+	meta, ok := dbusx.Arg[map[string]dbusx.Variant](sig, 0)
 	if !ok {
 		return
 	}
-	afterTrack, ok := dbusx.Arg[dbus.ObjectPath](sig, 1)
+	afterTrack, ok := dbusx.Arg[dbusx.ObjectPath](sig, 1)
 	if !ok {
 		return
 	}
@@ -276,8 +274,8 @@ func (l *Listener) handleTrackAdded(busName string, sig *dbus.Signal) {
 
 // handleTrackRemoved processes a track removal.
 // Body[0] = removed track ID
-func (l *Listener) handleTrackRemoved(busName string, sig *dbus.Signal) {
-	trackID, ok := dbusx.Arg[dbus.ObjectPath](sig, 0)
+func (l *Listener) handleTrackRemoved(busName string, sig *dbusx.Signal) {
+	trackID, ok := dbusx.Arg[dbusx.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
@@ -289,12 +287,12 @@ func (l *Listener) handleTrackRemoved(busName string, sig *dbus.Signal) {
 
 // handleTrackMetadataChanged processes per-track metadata updates.
 // Body[0] = track ID; Body[1] = new metadata
-func (l *Listener) handleTrackMetadataChanged(busName string, sig *dbus.Signal) {
-	trackID, ok := dbusx.Arg[dbus.ObjectPath](sig, 0)
+func (l *Listener) handleTrackMetadataChanged(busName string, sig *dbusx.Signal) {
+	trackID, ok := dbusx.Arg[dbusx.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
-	meta, ok := dbusx.Arg[map[string]dbus.Variant](sig, 1)
+	meta, ok := dbusx.Arg[map[string]dbusx.Variant](sig, 1)
 	if !ok {
 		return
 	}

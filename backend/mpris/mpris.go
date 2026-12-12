@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
@@ -200,7 +198,7 @@ func shouldAcceptPosition(p *Player, pos int64) bool {
 // UpdatePlayerProperties selectively updates player properties in the cache.
 // Mainly used by the listener to update cache upon receiving
 // D-Bus PropertiesChanged signals. Does NOT make D-Bus calls.
-func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string]dbus.Variant) error {
+func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string]dbusx.Variant) error {
 	var updated Player
 	found := false
 	ok := m.updatePlayers(func(players []Player) []Player {
@@ -236,7 +234,7 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 					players[i].Volume = &val
 				}
 			case "Metadata":
-				if metaMap, ok := dbusx.Extract[map[string]dbus.Variant](variant); ok {
+				if metaMap, ok := dbusx.Extract[map[string]dbusx.Variant](variant); ok {
 					oldTrackID := players[i].Metadata["mpris:trackid"]
 					players[i].Metadata = make(map[string]string)
 					for k, v := range metaMap {
@@ -277,8 +275,8 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 }
 
 // UpdateProperty updates a single property of a player in the cache
-func (m *MPRISBackend) UpdateProperty(busName, property string, value dbus.Variant) error {
-	return m.UpdatePlayerProperties(busName, map[string]dbus.Variant{
+func (m *MPRISBackend) UpdateProperty(busName, property string, value dbusx.Variant) error {
+	return m.UpdatePlayerProperties(busName, map[string]dbusx.Variant{
 		property: value,
 	})
 }
@@ -503,7 +501,7 @@ func (m *MPRISBackend) SetPosition(busName, trackID string, position int64) erro
 	}
 
 	logger.Debug("[mpris] setting position to %d for %s", position, busName)
-	return m.callMethod(busName, MPRIS_METHOD_SET_POSITION, dbus.ObjectPath(trackID), position)
+	return m.callMethod(busName, MPRIS_METHOD_SET_POSITION, dbusx.ObjectPath(trackID), position)
 }
 
 // SetVolume sets the volume

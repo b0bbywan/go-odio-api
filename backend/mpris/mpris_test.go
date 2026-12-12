@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/events"
 )
 
@@ -35,10 +34,10 @@ func TestConcurrentReadersWriters(t *testing.T) {
 		go func(seed int) {
 			defer wg.Done()
 			for i := 0; i < 300; i++ {
-				changed := map[string]dbus.Variant{
-					"Metadata": dbus.MakeVariant(map[string]dbus.Variant{
-						"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath(fmt.Sprintf("/track/%d-%d", seed, i))),
-						"xesam:title":   dbus.MakeVariant("Song"),
+				changed := map[string]dbusx.Variant{
+					"Metadata": dbusx.MakeVariant(map[string]dbusx.Variant{
+						"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath(fmt.Sprintf("/track/%d-%d", seed, i))),
+						"xesam:title":   dbusx.MakeVariant("Song"),
 					}),
 				}
 				if err := b.UpdatePlayerProperties(busName, changed); err != nil {
@@ -585,15 +584,15 @@ func TestFormatMetadataValue(t *testing.T) {
 
 func TestExtractMetadataWithRealData(t *testing.T) {
 	// Test with complete metadata map
-	metadata := map[string]dbus.Variant{
-		"xesam:title":       dbus.MakeVariant("Test Song"),
-		"xesam:artist":      dbus.MakeVariant([]string{"Artist 1", "Artist 2"}),
-		"xesam:album":       dbus.MakeVariant("Test Album"),
-		"xesam:albumArtist": dbus.MakeVariant([]string{"Album Artist"}),
-		"xesam:genre":       dbus.MakeVariant([]string{"Rock", "Alternative"}),
-		"mpris:trackid":     dbus.MakeVariant("/org/mpris/MediaPlayer2/track/1"),
-		"mpris:artUrl":      dbus.MakeVariant("file:///path/to/art.jpg"),
-		"mpris:length":      dbus.MakeVariant(int64(240000000)),
+	metadata := map[string]dbusx.Variant{
+		"xesam:title":       dbusx.MakeVariant("Test Song"),
+		"xesam:artist":      dbusx.MakeVariant([]string{"Artist 1", "Artist 2"}),
+		"xesam:album":       dbusx.MakeVariant("Test Album"),
+		"xesam:albumArtist": dbusx.MakeVariant([]string{"Album Artist"}),
+		"xesam:genre":       dbusx.MakeVariant([]string{"Rock", "Alternative"}),
+		"mpris:trackid":     dbusx.MakeVariant("/org/mpris/MediaPlayer2/track/1"),
+		"mpris:artUrl":      dbusx.MakeVariant("file:///path/to/art.jpg"),
+		"mpris:length":      dbusx.MakeVariant(int64(240000000)),
 	}
 
 	result := extractMetadata(metadata)
@@ -632,18 +631,18 @@ func TestExtractMetadataWithRealData(t *testing.T) {
 func TestLoadCapabilitiesFromProps(t *testing.T) {
 	tests := []struct {
 		name  string
-		props map[string]dbus.Variant
+		props map[string]dbusx.Variant
 		want  Capabilities
 	}{
 		{
 			name: "all capabilities true",
-			props: map[string]dbus.Variant{
-				"CanPlay":       dbus.MakeVariant(true),
-				"CanPause":      dbus.MakeVariant(true),
-				"CanGoNext":     dbus.MakeVariant(true),
-				"CanGoPrevious": dbus.MakeVariant(true),
-				"CanSeek":       dbus.MakeVariant(true),
-				"CanControl":    dbus.MakeVariant(true),
+			props: map[string]dbusx.Variant{
+				"CanPlay":       dbusx.MakeVariant(true),
+				"CanPause":      dbusx.MakeVariant(true),
+				"CanGoNext":     dbusx.MakeVariant(true),
+				"CanGoPrevious": dbusx.MakeVariant(true),
+				"CanSeek":       dbusx.MakeVariant(true),
+				"CanControl":    dbusx.MakeVariant(true),
 			},
 			want: Capabilities{
 				CanPlay:       true,
@@ -656,13 +655,13 @@ func TestLoadCapabilitiesFromProps(t *testing.T) {
 		},
 		{
 			name: "all capabilities false",
-			props: map[string]dbus.Variant{
-				"CanPlay":       dbus.MakeVariant(false),
-				"CanPause":      dbus.MakeVariant(false),
-				"CanGoNext":     dbus.MakeVariant(false),
-				"CanGoPrevious": dbus.MakeVariant(false),
-				"CanSeek":       dbus.MakeVariant(false),
-				"CanControl":    dbus.MakeVariant(false),
+			props: map[string]dbusx.Variant{
+				"CanPlay":       dbusx.MakeVariant(false),
+				"CanPause":      dbusx.MakeVariant(false),
+				"CanGoNext":     dbusx.MakeVariant(false),
+				"CanGoPrevious": dbusx.MakeVariant(false),
+				"CanSeek":       dbusx.MakeVariant(false),
+				"CanControl":    dbusx.MakeVariant(false),
 			},
 			want: Capabilities{
 				CanPlay:       false,
@@ -675,13 +674,13 @@ func TestLoadCapabilitiesFromProps(t *testing.T) {
 		},
 		{
 			name: "mixed capabilities",
-			props: map[string]dbus.Variant{
-				"CanPlay":       dbus.MakeVariant(true),
-				"CanPause":      dbus.MakeVariant(true),
-				"CanGoNext":     dbus.MakeVariant(false),
-				"CanGoPrevious": dbus.MakeVariant(false),
-				"CanSeek":       dbus.MakeVariant(true),
-				"CanControl":    dbus.MakeVariant(true),
+			props: map[string]dbusx.Variant{
+				"CanPlay":       dbusx.MakeVariant(true),
+				"CanPause":      dbusx.MakeVariant(true),
+				"CanGoNext":     dbusx.MakeVariant(false),
+				"CanGoPrevious": dbusx.MakeVariant(false),
+				"CanSeek":       dbusx.MakeVariant(true),
+				"CanControl":    dbusx.MakeVariant(true),
 			},
 			want: Capabilities{
 				CanPlay:       true,
@@ -694,9 +693,9 @@ func TestLoadCapabilitiesFromProps(t *testing.T) {
 		},
 		{
 			name: "partial capabilities (missing properties default to false)",
-			props: map[string]dbus.Variant{
-				"CanPlay":  dbus.MakeVariant(true),
-				"CanPause": dbus.MakeVariant(true),
+			props: map[string]dbusx.Variant{
+				"CanPlay":  dbusx.MakeVariant(true),
+				"CanPause": dbusx.MakeVariant(true),
 			},
 			want: Capabilities{
 				CanPlay:       true,
@@ -709,7 +708,7 @@ func TestLoadCapabilitiesFromProps(t *testing.T) {
 		},
 		{
 			name:  "empty properties map",
-			props: map[string]dbus.Variant{},
+			props: map[string]dbusx.Variant{},
 			want: Capabilities{
 				CanPlay:       false,
 				CanPause:      false,
@@ -721,11 +720,11 @@ func TestLoadCapabilitiesFromProps(t *testing.T) {
 		},
 		{
 			name: "properties with wrong types are ignored",
-			props: map[string]dbus.Variant{
-				"CanPlay":   dbus.MakeVariant(true),
-				"CanPause":  dbus.MakeVariant("not a bool"), // Wrong type
-				"CanGoNext": dbus.MakeVariant(123),          // Wrong type
-				"CanSeek":   dbus.MakeVariant(false),
+			props: map[string]dbusx.Variant{
+				"CanPlay":   dbusx.MakeVariant(true),
+				"CanPause":  dbusx.MakeVariant("not a bool"), // Wrong type
+				"CanGoNext": dbusx.MakeVariant(123),          // Wrong type
+				"CanSeek":   dbusx.MakeVariant(false),
 			},
 			want: Capabilities{
 				CanPlay:       true,
@@ -877,7 +876,7 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 	tests := []struct {
 		name         string
 		initial      Player
-		changed      map[string]dbus.Variant
+		changed      map[string]dbusx.Variant
 		wantPosition int64
 		wantBumped   bool // PositionUpdatedAt should advance past the initial value
 	}{
@@ -888,8 +887,8 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 				Position: 30_000_000,
 				Metadata: map[string]string{"mpris:length": "185600000"},
 			},
-			changed: map[string]dbus.Variant{
-				"Position": dbus.MakeVariant(int64(42_000_000)),
+			changed: map[string]dbusx.Variant{
+				"Position": dbusx.MakeVariant(int64(42_000_000)),
 			},
 			wantPosition: 42_000_000,
 			wantBumped:   true,
@@ -901,8 +900,8 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 				Position: 30_000_000,
 				Metadata: map[string]string{"mpris:length": "185600000"},
 			},
-			changed: map[string]dbus.Variant{
-				"Position": dbus.MakeVariant(int64(0)),
+			changed: map[string]dbusx.Variant{
+				"Position": dbusx.MakeVariant(int64(0)),
 			},
 			wantPosition: 30_000_000,
 			wantBumped:   false,
@@ -914,8 +913,8 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 				Position: 42_000_000,
 				Metadata: map[string]string{"mpris:length": "185600000"},
 			},
-			changed: map[string]dbus.Variant{
-				"Position": dbus.MakeVariant(int64(42_000_000)),
+			changed: map[string]dbusx.Variant{
+				"Position": dbusx.MakeVariant(int64(42_000_000)),
 			},
 			wantPosition: 42_000_000,
 			wantBumped:   false,
@@ -927,8 +926,8 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 				Position: 30_000_000,
 				Metadata: map[string]string{"mpris:length": "185600000"},
 			},
-			changed: map[string]dbus.Variant{
-				"Position": dbus.MakeVariant(int64(185_600_000)),
+			changed: map[string]dbusx.Variant{
+				"Position": dbusx.MakeVariant(int64(185_600_000)),
 			},
 			wantPosition: 30_000_000,
 			wantBumped:   false,
@@ -940,8 +939,8 @@ func TestUpdatePlayerPropertiesPosition(t *testing.T) {
 				Position: 30_000_000,
 				Metadata: map[string]string{"mpris:length": "185600000"},
 			},
-			changed: map[string]dbus.Variant{
-				"Position": dbus.MakeVariant("not-an-int"),
+			changed: map[string]dbusx.Variant{
+				"Position": dbusx.MakeVariant("not-an-int"),
 			},
 			wantPosition: 30_000_000,
 			wantBumped:   false,
@@ -996,22 +995,22 @@ func TestUpdatePlayerPropertiesCapabilities(t *testing.T) {
 	tests := []struct {
 		name    string
 		initial Capabilities
-		changed map[string]dbus.Variant
+		changed map[string]dbusx.Variant
 		want    Capabilities
 	}{
 		{
 			name:    "CanSeek toggles true",
 			initial: allFalse,
-			changed: map[string]dbus.Variant{
-				"CanSeek": dbus.MakeVariant(true),
+			changed: map[string]dbusx.Variant{
+				"CanSeek": dbusx.MakeVariant(true),
 			},
 			want: Capabilities{CanSeek: true},
 		},
 		{
 			name:    "CanSeek toggles false",
 			initial: allTrue,
-			changed: map[string]dbus.Variant{
-				"CanSeek": dbus.MakeVariant(false),
+			changed: map[string]dbusx.Variant{
+				"CanSeek": dbusx.MakeVariant(false),
 			},
 			want: Capabilities{
 				CanPlay:       true,
@@ -1025,29 +1024,29 @@ func TestUpdatePlayerPropertiesCapabilities(t *testing.T) {
 		{
 			name:    "all capabilities flipped on at once",
 			initial: allFalse,
-			changed: map[string]dbus.Variant{
-				"CanPlay":       dbus.MakeVariant(true),
-				"CanPause":      dbus.MakeVariant(true),
-				"CanGoNext":     dbus.MakeVariant(true),
-				"CanGoPrevious": dbus.MakeVariant(true),
-				"CanSeek":       dbus.MakeVariant(true),
-				"CanControl":    dbus.MakeVariant(true),
+			changed: map[string]dbusx.Variant{
+				"CanPlay":       dbusx.MakeVariant(true),
+				"CanPause":      dbusx.MakeVariant(true),
+				"CanGoNext":     dbusx.MakeVariant(true),
+				"CanGoPrevious": dbusx.MakeVariant(true),
+				"CanSeek":       dbusx.MakeVariant(true),
+				"CanControl":    dbusx.MakeVariant(true),
 			},
 			want: allTrue,
 		},
 		{
 			name:    "non-bool variant is ignored, other fields unchanged",
 			initial: allTrue,
-			changed: map[string]dbus.Variant{
-				"CanSeek": dbus.MakeVariant("not-a-bool"),
+			changed: map[string]dbusx.Variant{
+				"CanSeek": dbusx.MakeVariant("not-a-bool"),
 			},
 			want: allTrue,
 		},
 		{
 			name:    "unrelated capabilities are not touched",
 			initial: Capabilities{CanPlay: true, CanControl: true},
-			changed: map[string]dbus.Variant{
-				"CanGoNext": dbus.MakeVariant(true),
+			changed: map[string]dbusx.Variant{
+				"CanGoNext": dbusx.MakeVariant(true),
 			},
 			want: Capabilities{CanPlay: true, CanGoNext: true, CanControl: true},
 		},

@@ -3,8 +3,6 @@ package mpris
 import (
 	"strings"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
@@ -35,14 +33,14 @@ func (m *MPRISBackend) setProperty(busName, property string, value interface{}) 
 	return m.object(busName).Set(MPRIS_PLAYER_IFACE, property, value)
 }
 
-func (m *MPRISBackend) getProperty(busName, iface, prop string) (dbus.Variant, error) {
+func (m *MPRISBackend) getProperty(busName, iface, prop string) (dbusx.Variant, error) {
 	return m.object(busName).Get(iface, prop)
 }
 
 // getTracksMetadata retrieves metadata for the given track IDs in a single call.
 // The spec guarantees results in the same order as the requested IDs.
-func (p *Player) getTracksMetadata(ids []dbus.ObjectPath) ([]map[string]dbus.Variant, error) {
-	var metas []map[string]dbus.Variant
+func (p *Player) getTracksMetadata(ids []dbusx.ObjectPath) ([]map[string]dbusx.Variant, error) {
+	var metas []map[string]dbusx.Variant
 	err := p.backend.object(p.BusName).Store(&metas, MPRIS_METHOD_GET_TRACKS_METADATA, ids)
 	return metas, err
 }
