@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/coreos/go-systemd/v22/dbus"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
@@ -24,30 +22,12 @@ func New(ctx context.Context, config *config.SystemdConfig, buses *dbusx.Buses) 
 		return nil, nil
 	}
 
-	var sysC, userC *dbus.Conn
-	var err error
-	if len(config.SystemServices) > 0 {
-		sysC, err = dbus.NewSystemConnectionContext(ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	if len(config.UserServices) > 0 {
-		userC, err = dbus.NewUserConnectionContext(ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	return &SystemdBackend{
-		sysConn:  sysC,
-		userConn: userC,
-		buses:    buses,
-		ctx:      ctx,
-		config:   config,
-		cache:    cache.New[[]Service](0), // TTL=0 = no expiration
-		events:   make(chan events.Event, 32),
+		buses:  buses,
+		ctx:    ctx,
+		config: config,
+		cache:  cache.New[[]Service](0), // TTL=0 = no expiration
+		events: make(chan events.Event, 32),
 	}, nil
 }
 
@@ -73,6 +53,10 @@ next:
 func (s *SystemdBackend) Start() error {
 	logger.Debug("[systemd] starting backend (utmp=%v)", s.config.SupportsUTMP)
 
+	if err := s.connect(); err != nil {
+		return err
+	}
+
 	// Load the cache at startup
 	services, err := s.ListServices()
 	if err != nil {
@@ -90,19 +74,44 @@ func (s *SystemdBackend) Start() error {
 	return nil
 }
 
+// connect reaches the manager of each scope with units, internal ones
+// included, so it waits for Start: the unit list is final by then.
+func (s *SystemdBackend) connect() error {
+	if len(s.config.SystemServices) > 0 {
+		bus, err := s.buses.System()
+		if err != nil {
+			return err
+		}
+		s.sysManager = newManager(s.ctx, bus.Client(callTimeout), SYSTEMD_BUS_NAME)
+	}
+
+	if len(s.config.UserServices) > 0 {
+		bus, err := s.buses.Session()
+		if err != nil {
+			return err
+		}
+		s.userManager = newManager(s.ctx, bus.Client(callTimeout), SYSTEMD_BUS_NAME)
+		// Only user units are acted on, so only the user manager runs jobs.
+		if err := s.userManager.watchJobs(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Close cleanly closes the connections and stops the listener
 func (s *SystemdBackend) Close() {
 	if s.listener != nil {
 		s.listener.Stop()
 		s.listener = nil
 	}
-	if s.sysConn != nil {
-		s.sysConn.Close()
-		s.sysConn = nil
+	if s.sysManager != nil {
+		s.sysManager.close()
+		s.sysManager = nil
 	}
-	if s.userConn != nil {
-		s.userConn.Close()
-		s.userConn = nil
+	if s.userManager != nil {
+		s.userManager.close()
+		s.userManager = nil
 	}
 	close(s.events)
 }
@@ -140,12 +149,11 @@ func (b *SystemdBackend) canExecute(name string, scope UnitScope) error {
 // Execute runs a mutating action on a systemd unit.
 //
 // SECURITY: All mutating actions are intentionally executed using the *user*
-// systemd D-Bus connection only. The system connection is strictly read-only
+// systemd manager only. The system manager is strictly read-only
 // in this backend and can not be used as is for start/stop/enable operations.
 // This provides a structural safety guarantee, even in case of permission
 // check regressions or future refactors.
 func (s *SystemdBackend) Execute(
-	ctx context.Context,
 	name string,
 	scope UnitScope,
 	action unitActionFunc,
@@ -154,7 +162,7 @@ func (s *SystemdBackend) Execute(
 		return err
 	}
 
-	if err := action(ctx, s.userConn, name); err != nil {
+	if err := action(s.userManager, name); err != nil {
 		return err
 	}
 
@@ -173,11 +181,11 @@ func (s *SystemdBackend) ListServices() ([]Service, error) {
 	out := make([]Service, 0, len(s.config.SystemServices)+len(s.config.UserServices))
 	start := time.Now()
 
-	sysSvcs, err := s.listServices(s.ctx, s.sysConn, ScopeSystem, s.config.SystemServices)
+	sysSvcs, err := s.listServices(s.sysManager, ScopeSystem, s.config.SystemServices)
 	if err != nil {
 		logger.Warn("[systemd] failed to list system services: %v", err)
 	}
-	userSvcs, err := s.listServices(s.ctx, s.userConn, ScopeUser, s.config.UserServices)
+	userSvcs, err := s.listServices(s.userManager, ScopeUser, s.config.UserServices)
 	if err != nil {
 		logger.Warn("[systemd] failed to list user services: %v", err)
 	}
@@ -251,11 +259,10 @@ func (s *SystemdBackend) UpdateService(updated Service) error {
 	return nil
 }
 
-// RefreshService reloads a specific service from systemd and updates the cache
-func (s *SystemdBackend) RefreshService(ctx context.Context, name string, scope UnitScope) (*Service, error) {
-	conn := s.connForScope(scope)
-
-	props, err := conn.GetUnitPropertiesContext(ctx, name)
+// RefreshService reloads a specific service from systemd and updates the cache.
+// Its calls are bounded by callTimeout, not by ctx.
+func (s *SystemdBackend) RefreshService(_ context.Context, name string, scope UnitScope) (*Service, error) {
+	props, err := s.managerForScope(scope).unit(name).GetAll(SYSTEMD_UNIT_IFACE)
 	if err != nil {
 		logger.Debug("[systemd] failed to get %s unit properties: %v", name, err)
 		props = nil
@@ -303,12 +310,11 @@ func (s *SystemdBackend) IsInternal(name string, scope UnitScope) bool {
 }
 
 func (s *SystemdBackend) listServices(
-	ctx context.Context,
-	conn *dbus.Conn,
+	m *manager,
 	scope UnitScope,
 	configured []config.SystemdService,
 ) ([]Service, error) {
-	if conn == nil {
+	if m == nil {
 		return nil, nil
 	}
 	names := make([]string, len(configured))
@@ -318,8 +324,8 @@ func (s *SystemdBackend) listServices(
 		byName[svc.Name] = svc
 	}
 	services := make([]Service, 0, len(names))
-	units, err := conn.ListUnitsByNamesContext(ctx, names)
-	if err != nil {
+	var units []unitStatus
+	if err := m.object().Store(&units, SYSTEMD_METHOD_LIST_UNITS_BY_NAMES, names); err != nil {
 		return nil, err
 	}
 
@@ -335,16 +341,16 @@ func (s *SystemdBackend) listServices(
 				Open:        byName[unit.Name].Open,
 				Internal:    byName[unit.Name].Internal,
 			}
-			enabled, err := conn.GetUnitPropertyContext(ctx, unit.Name, "UnitFileState")
+			enabled, err := m.unit(unit.Name).Get(SYSTEMD_UNIT_IFACE, "UnitFileState")
 			if err != nil {
 				logger.Warn("[systemd] failed to get %s UnitFileState: %v", unit.Name, err)
-			} else if state, ok := dbusx.Extract[string](enabled.Value); ok {
+			} else if state, ok := dbusx.Extract[string](enabled); ok {
 				svc.Enabled = state == "enabled"
 			}
-			description, err := conn.GetUnitPropertyContext(ctx, unit.Name, "Description")
+			description, err := m.unit(unit.Name).Get(SYSTEMD_UNIT_IFACE, "Description")
 			if err != nil {
 				logger.Warn("[systemd] failed to get %s Description: %v", unit.Name, err)
-			} else if desc, ok := dbusx.Extract[string](description.Value); ok {
+			} else if desc, ok := dbusx.Extract[string](description); ok {
 				svc.Description = desc
 			}
 
@@ -357,41 +363,41 @@ func (s *SystemdBackend) listServices(
 
 func (s *SystemdBackend) EnableService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] enabling service %s/%s", scope, name)
-	return s.Execute(s.ctx, name, scope, enableUnit)
+	return s.Execute(name, scope, (*manager).enable)
 }
 
 func (s *SystemdBackend) DisableService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] disabling service %s/%s", scope, name)
-	return s.Execute(s.ctx, name, scope, disableUnit)
+	return s.Execute(name, scope, (*manager).disable)
 }
 
 func (s *SystemdBackend) StartService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] starting service %s/%s", scope, name)
-	return s.Execute(s.ctx, name, scope, startUnit)
+	return s.Execute(name, scope, (*manager).start)
 }
 
 // TriggerUserUnit starts a user unit without waiting for completion; callers
 // observe the run through service.updated events instead (see the upgrade
 // backend). User scope only.
-func (s *SystemdBackend) TriggerUserUnit(ctx context.Context, name string) error {
-	return s.Execute(ctx, name, ScopeUser, triggerUnit)
+func (s *SystemdBackend) TriggerUserUnit(_ context.Context, name string) error {
+	return s.Execute(name, ScopeUser, (*manager).trigger)
 }
 
 func (s *SystemdBackend) StopService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] stopping service %s/%s", scope, name)
-	return s.Execute(s.ctx, name, scope, stopUnit)
+	return s.Execute(name, scope, (*manager).stop)
 }
 
 func (s *SystemdBackend) RestartService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] restarting service %s/%s", scope, name)
-	return s.Execute(s.ctx, name, scope, restartUnit)
+	return s.Execute(name, scope, (*manager).restart)
 }
 
-func (s *SystemdBackend) connForScope(scope UnitScope) *dbus.Conn {
+func (s *SystemdBackend) managerForScope(scope UnitScope) *manager {
 	if scope == ScopeUser {
-		return s.userConn
+		return s.userManager
 	}
-	return s.sysConn
+	return s.sysManager
 }
 
 // CacheUpdatedAt returns the last time the service cache was written to.

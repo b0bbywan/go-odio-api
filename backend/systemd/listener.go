@@ -60,19 +60,7 @@ func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
 		return nil
 	}
 
-	var bus *dbusx.Bus
-	var err error
-	switch scope {
-	case ScopeSystem:
-		bus, err = l.backend.buses.System()
-	case ScopeUser:
-		bus, err = l.backend.buses.Session()
-	}
-	if err != nil {
-		return err
-	}
-
-	sub, err := bus.Client(l.backend.config.Timeout).Subscribe(
+	sub, err := l.backend.managerForScope(scope).client.Subscribe(
 		func(sig *dbusx.Signal) { l.handleSignal(sig, scope) },
 		// checkUnit only reads SubState, a property of the Unit interface.
 		dbusx.Match{
