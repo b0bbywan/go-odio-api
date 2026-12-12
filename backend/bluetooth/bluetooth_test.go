@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/events"
 )
 
@@ -13,13 +12,12 @@ import (
 // (status cache + events channel), without a D-Bus connection.
 func newTestBackend() *BluetoothBackend {
 	return &BluetoothBackend{
-		statusCache: cache.New[BluetoothStatus](0),
-		events:      make(chan events.Event, 16),
+		events: make(chan events.Event, 16),
 	}
 }
 
 func (b *BluetoothBackend) seedStatus(s BluetoothStatus) {
-	b.statusCache.Set("current", s)
+	b.statusCache.Store(s)
 }
 
 func TestExtractString(t *testing.T) {

@@ -64,8 +64,8 @@ type BluetoothBackend struct {
 	// lives in BluetoothStatus.Scanning (the published source of truth)
 	scanMu    sync.Mutex
 	scanTimer managedTimer
-	// permanent cache (no expiration) for status tracking
-	statusCache *cache.Cache[BluetoothStatus]
+	// cache for status tracking
+	statusCache cache.Value[BluetoothStatus]
 	events      chan events.Event
 }
 
