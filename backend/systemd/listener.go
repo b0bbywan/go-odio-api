@@ -137,7 +137,7 @@ func (l *Listener) handleSignal(sig *dbusx.Signal, scope UnitScope) {
 	if !ok {
 		return
 	}
-	svc, err := l.backend.RefreshService(l.ctx, unitName, scope)
+	svc, err := l.backend.RefreshService(unitName, scope)
 	if err != nil {
 		logger.Error("[systemd] failed to refresh service %s/%s: %v", scope, unitName, err)
 		return

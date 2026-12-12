@@ -89,8 +89,8 @@ type StatusResponse struct {
 // *systemd.SystemdBackend satisfies it; tests supply a fake.
 type systemdControl interface {
 	StartService(name string, scope systemd.UnitScope) error
-	TriggerUserUnit(ctx context.Context, name string) error
-	RefreshService(ctx context.Context, name string, scope systemd.UnitScope) (*systemd.Service, error)
+	TriggerUserUnit(name string) error
+	RefreshService(name string, scope systemd.UnitScope) (*systemd.Service, error)
 }
 
 // UpgradeBackend watches a detector result file and triggers systemd user units to upgrade.
