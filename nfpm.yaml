@@ -14,9 +14,9 @@ contents:
       mode: 0755
   - src: share/config.yaml
     dst: /usr/share/odio-api/config.yaml
-  - src: debian/odio-api.service
+  - src: packaging/odio-api.service
     dst: /usr/lib/systemd/user/odio-api.service
 
 scripts:
-  postinstall: debian/postinst
-  preremove: debian/prerm
+  postinstall: packaging/postinst
+  preremove: packaging/prerm
