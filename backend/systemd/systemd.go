@@ -337,6 +337,7 @@ func (s *SystemdBackend) listServices(
 				ActiveState: unit.ActiveState,
 				Running:     unit.SubState == "running",
 				Exists:      loaded,
+				Description: unit.Description,
 				URL:         byName[unit.Name].URL,
 				Open:        byName[unit.Name].Open,
 				Internal:    byName[unit.Name].Internal,
@@ -346,12 +347,6 @@ func (s *SystemdBackend) listServices(
 				logger.Warn("[systemd] failed to get %s UnitFileState: %v", unit.Name, err)
 			} else if state, ok := dbusx.Extract[string](enabled); ok {
 				svc.Enabled = state == "enabled"
-			}
-			description, err := m.unit(unit.Name).Get(SYSTEMD_UNIT_IFACE, "Description")
-			if err != nil {
-				logger.Warn("[systemd] failed to get %s Description: %v", unit.Name, err)
-			} else if desc, ok := dbusx.Extract[string](description); ok {
-				svc.Description = desc
 			}
 
 			services = append(services, svc)
