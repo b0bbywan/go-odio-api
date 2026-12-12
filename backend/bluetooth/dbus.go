@@ -86,7 +86,7 @@ func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbusx.ObjectPath, 
 
 		// Filter by adapter
 		if adapterPathVar, ok := dev[BT_PROP_ADAPTER]; ok {
-			adapterPath, ok := adapterPathVar.Value().(dbusx.ObjectPath)
+			adapterPath, ok := dbusx.Extract[dbusx.ObjectPath](adapterPathVar)
 			if !ok {
 				logger.Warn("[bluetooth] invalid adapter path type for device %v", path)
 				continue
