@@ -74,6 +74,44 @@ func (m *manager) runJob(method string, args ...any) error {
 	}
 }
 
+func (m *manager) start(name string) error {
+	return m.runJob(SYSTEMD_METHOD_START_UNIT, name, "replace")
+}
+
+// trigger enqueues a start job without awaiting it; callers observe
+// completion through service.updated events.
+func (m *manager) trigger(name string) error {
+	return m.object().Call(SYSTEMD_METHOD_START_UNIT, name, "replace")
+}
+
+func (m *manager) stop(name string) error {
+	return m.runJob(SYSTEMD_METHOD_STOP_UNIT, name, "replace")
+}
+
+func (m *manager) restart(name string) error {
+	return m.runJob(SYSTEMD_METHOD_RESTART_UNIT, name, "replace")
+}
+
+func (m *manager) enable(name string) error {
+	if err := m.object().Call(SYSTEMD_METHOD_ENABLE_UNIT_FILES, []string{name}, false, true); err != nil {
+		return err
+	}
+	if err := m.object().Call(SYSTEMD_METHOD_RELOAD); err != nil {
+		return err
+	}
+	return m.start(name)
+}
+
+func (m *manager) disable(name string) error {
+	if err := m.stop(name); err != nil {
+		return err
+	}
+	if err := m.object().Call(SYSTEMD_METHOD_DISABLE_UNIT_FILES, []string{name}, false); err != nil {
+		return err
+	}
+	return m.object().Call(SYSTEMD_METHOD_RELOAD)
+}
+
 // close stops waiting on jobs and fails the manager's calls in flight.
 func (m *manager) close() {
 	if m.sub != nil {

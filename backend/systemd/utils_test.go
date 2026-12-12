@@ -187,18 +187,18 @@ func TestServiceFromProps(t *testing.T) {
 		name     string
 		unitName string
 		scope    UnitScope
-		props    map[string]interface{}
+		props    map[string]dbusx.Variant
 		expected Service
 	}{
 		{
 			name:     "running enabled service",
 			unitName: "test.service",
 			scope:    ScopeSystem,
-			props: map[string]interface{}{
-				"UnitFileState": "enabled",
-				"ActiveState":   "active",
-				"SubState":      "running",
-				"Description":   "Test Service",
+			props: map[string]dbusx.Variant{
+				"UnitFileState": dbusx.MakeVariant("enabled"),
+				"ActiveState":   dbusx.MakeVariant("active"),
+				"SubState":      dbusx.MakeVariant("running"),
+				"Description":   dbusx.MakeVariant("Test Service"),
 			},
 			expected: Service{
 				Name:        "test.service",
@@ -214,11 +214,11 @@ func TestServiceFromProps(t *testing.T) {
 			name:     "stopped disabled service",
 			unitName: "test.service",
 			scope:    ScopeUser,
-			props: map[string]interface{}{
-				"UnitFileState": "disabled",
-				"ActiveState":   "inactive",
-				"SubState":      "dead",
-				"Description":   "Test Service",
+			props: map[string]dbusx.Variant{
+				"UnitFileState": dbusx.MakeVariant("disabled"),
+				"ActiveState":   dbusx.MakeVariant("inactive"),
+				"SubState":      dbusx.MakeVariant("dead"),
+				"Description":   dbusx.MakeVariant("Test Service"),
 			},
 			expected: Service{
 				Name:        "test.service",
@@ -246,10 +246,10 @@ func TestServiceFromProps(t *testing.T) {
 			name:     "service without description",
 			unitName: "test.service",
 			scope:    ScopeSystem,
-			props: map[string]interface{}{
-				"UnitFileState": "enabled",
-				"ActiveState":   "active",
-				"SubState":      "running",
+			props: map[string]dbusx.Variant{
+				"UnitFileState": dbusx.MakeVariant("enabled"),
+				"ActiveState":   dbusx.MakeVariant("active"),
+				"SubState":      dbusx.MakeVariant("running"),
 			},
 			expected: Service{
 				Name:        "test.service",
