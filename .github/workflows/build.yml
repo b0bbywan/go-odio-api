@@ -159,50 +159,13 @@ jobs:
             org.opencontainers.image.licenses=BSD-2-Clause
 
   release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
+    name: Release and reindex
     needs: [build-artifacts, test-arch-package]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
-
-    steps:
-      - name: Download binaries
-        uses: actions/download-artifact@v8
-        with:
-          name: binaries-${{ github.sha }}
-          path: dist/
-
-      - name: Download packages
-        uses: actions/download-artifact@v8
-        with:
-          name: packages-${{ github.sha }}
-          path: dist/
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: dist/*
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-
-# Add this job at the end of your existing release workflow in
-# go-odio-api and go-mpd-discplayer (.github/workflows/build.yml)
-#
-# It triggers the apt-repo rebuild after a successful release.
-
-  notify-apt-repo:
-    name: Trigger APT repo update
-    needs: release
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions: {}
-
-    steps:
-      - name: Trigger apt-repo rebuild
-        uses: peter-evans/repository-dispatch@v4
-        with:
-          token: ${{ secrets.APT_REPO_TOKEN }}
-          repository: b0bbywan/odio-apt-repo
-          event-type: release-published
-          client-payload: '{"repo": "${{ github.repository }}", "tag": "${{ github.ref_name }}"}'
+    uses: b0bbywan/odio-ci/.github/workflows/release.yml@v1.2.0
+    with:
+      artifact_pattern: '{binaries,packages}-${{ github.sha }}'
+    secrets:
+      apt_repo_token: ${{ secrets.APT_REPO_TOKEN }}
