@@ -10,6 +10,7 @@
         </div>
     </summary>
 
+    {{ if . }}
     <div class="space-y-2">
 
         <div class="service-card">
@@ -84,5 +85,10 @@
         {{ end }}
 
     </div>
+    {{ else }}
+    <div class="empty-state">
+        <div class="empty-state-icon">{{ template "icon-bluetooth" }}</div>
+    </div>
+    {{ end }}
 </details>
 {{ end }}
