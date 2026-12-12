@@ -30,7 +30,7 @@ func (o Object) Store(dest any, method string, args ...any) error {
 }
 
 func (o Object) call(timeout time.Duration, method string, args ...any) *dbus.Call {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(o.ctx, timeout)
 	defer cancel()
 	c := o.obj.CallWithContext(ctx, method, 0, args...)
 	c.Err = timeoutErr(c.Err)

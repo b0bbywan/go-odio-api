@@ -27,3 +27,16 @@ func Prop[T any](props map[string]dbus.Variant, key string) (T, bool) {
 	}
 	return Extract[T](v)
 }
+
+// PropertiesChanged decodes the body of an org.freedesktop.DBus.Properties
+// PropertiesChanged signal; invalidated is nil when the sender omits it.
+func PropertiesChanged(sig *dbus.Signal) (iface string, changed map[string]dbus.Variant, invalidated []string, ok bool) {
+	if iface, ok = Arg[string](sig, 0); !ok {
+		return "", nil, nil, false
+	}
+	if changed, ok = Arg[map[string]dbus.Variant](sig, 1); !ok {
+		return "", nil, nil, false
+	}
+	invalidated, _ = Arg[[]string](sig, 2)
+	return iface, changed, invalidated, true
+}
