@@ -63,7 +63,7 @@ func New(
 		return nil, err
 	}
 
-	if b.Systemd, err = systemd.New(ctx, syscfg); err != nil {
+	if b.Systemd, err = systemd.New(ctx, syscfg, &b.buses); err != nil {
 		return nil, err
 	}
 
