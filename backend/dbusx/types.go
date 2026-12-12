@@ -1,6 +1,7 @@
 package dbusx
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -19,6 +20,8 @@ type Bus struct {
 type Client struct {
 	bus     *Bus
 	timeout time.Duration
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 // Object only offers deadline-bound calls. The deadline must be on the call
@@ -27,6 +30,7 @@ type Client struct {
 // leaves the bus.
 type Object struct {
 	obj     dbus.BusObject
+	ctx     context.Context
 	timeout time.Duration
 }
 

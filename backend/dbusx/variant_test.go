@@ -44,3 +44,30 @@ func TestProp(t *testing.T) {
 		t.Error("Prop[string](Missing) accepted a missing key")
 	}
 }
+
+func TestPropertiesChanged(t *testing.T) {
+	changed := map[string]dbus.Variant{"Powered": dbus.MakeVariant(true)}
+
+	iface, got, invalidated, ok := PropertiesChanged(&dbus.Signal{Body: []any{"org.bluez.Adapter1", changed, []string{"Name"}}})
+	if !ok || iface != "org.bluez.Adapter1" || len(got) != 1 || len(invalidated) != 1 || invalidated[0] != "Name" {
+		t.Errorf("full body = %q, %v, %v, %v", iface, got, invalidated, ok)
+	}
+	if v, _ := Prop[bool](got, "Powered"); !v {
+		t.Errorf("changed[Powered] = %v, want true", got["Powered"])
+	}
+
+	if _, _, invalidated, ok := PropertiesChanged(&dbus.Signal{Body: []any{"iface", changed}}); !ok || invalidated != nil {
+		t.Errorf("body without invalidated = %v, %v, want nil, true", invalidated, ok)
+	}
+
+	for name, body := range map[string][]any{
+		"empty":           {},
+		"iface only":      {"iface"},
+		"iface not str":   {uint32(1), changed},
+		"changed not map": {"iface", []string{"Powered"}},
+	} {
+		if _, _, _, ok := PropertiesChanged(&dbus.Signal{Body: body}); ok {
+			t.Errorf("%s body accepted", name)
+		}
+	}
+}
