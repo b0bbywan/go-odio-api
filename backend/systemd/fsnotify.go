@@ -154,11 +154,9 @@ func (l *Listener) waitForStableState(service string) {
 		}
 		if ctx.Err() == context.DeadlineExceeded {
 			logger.Warn("[systemd] %s failed to start in less than %s, cache might be out of sync", service, timeout)
-			refreshCtx, refreshCancel := context.WithTimeout(l.backend.ctx, 5*time.Second)
-			if unit, err := l.backend.RefreshService(refreshCtx, service, ScopeUser); err == nil {
+			if unit, err := l.backend.RefreshService(service, ScopeUser); err == nil {
 				l.backend.notifyService(*unit)
 			}
-			refreshCancel()
 		}
 		cancel()
 	}()
@@ -181,7 +179,7 @@ func (l *Listener) waitForStableState(service string) {
 			logger.Debug("[systemd] ending stable state wait")
 			return
 		case <-timer.C:
-			unit, err := l.backend.RefreshService(ctx, service, ScopeUser)
+			unit, err := l.backend.RefreshService(service, ScopeUser)
 			if err != nil {
 				timer.Reset(waitTime)
 				continue

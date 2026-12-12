@@ -26,12 +26,12 @@ func (f *fakeSystemd) StartService(name string, _ systemd.UnitScope) error {
 	return f.startErr
 }
 
-func (f *fakeSystemd) TriggerUserUnit(_ context.Context, name string) error {
+func (f *fakeSystemd) TriggerUserUnit(name string) error {
 	f.triggerCalls = append(f.triggerCalls, name)
 	return f.triggerErr
 }
 
-func (f *fakeSystemd) RefreshService(_ context.Context, _ string, _ systemd.UnitScope) (*systemd.Service, error) {
+func (f *fakeSystemd) RefreshService(_ string, _ systemd.UnitScope) (*systemd.Service, error) {
 	return f.refreshSvc, f.refreshErr
 }
 

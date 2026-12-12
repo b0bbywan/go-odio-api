@@ -164,7 +164,7 @@ func TestRefreshServiceThroughManager(t *testing.T) {
 		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}}},
 		cache:       cache.New[[]Service](0),
 	}
-	got, err := s.RefreshService(context.Background(), "mpd.service", ScopeUser)
+	got, err := s.RefreshService("mpd.service", ScopeUser)
 	if err != nil {
 		t.Fatalf("RefreshService: %v", err)
 	}
