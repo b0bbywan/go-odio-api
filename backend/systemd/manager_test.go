@@ -5,23 +5,58 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
+	"github.com/b0bbywan/go-odio-api/cache"
+	"github.com/b0bbywan/go-odio-api/config"
 )
 
 // fakeManager answers StartUnit with job, announcing removed as JobRemoved
-// before the reply goes out.
+// before the reply goes out, and lists units. StartUnit hands its unit name
+// to started, when set.
 type fakeManager struct {
 	conn    *dbus.Conn
 	job     dbus.ObjectPath
 	removed dbus.ObjectPath
+	units   []unitStatus
+	started chan string
+}
+
+func (f *fakeManager) ListUnitsByNames(names []string) ([]unitStatus, *dbus.Error) {
+	return f.units, nil
+}
+
+// fakeUnit serves a unit's properties.
+type fakeUnit map[string]dbus.Variant
+
+func (u fakeUnit) Get(iface, prop string) (dbus.Variant, *dbus.Error) {
+	v, ok := u[prop]
+	if !ok {
+		return dbus.Variant{}, dbus.MakeFailedError(errors.New("unknown property " + prop))
+	}
+	return v, nil
+}
+
+func (u fakeUnit) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
+	return u, nil
+}
+
+func exportUnit(t *testing.T, fake *fakeManager, name string, props fakeUnit) {
+	t.Helper()
+	if err := fake.conn.Export(props, unitPath(name), dbusx.PropertiesInterface); err != nil {
+		t.Fatalf("Export %s: %v", name, err)
+	}
 }
 
 func (f *fakeManager) StartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	if f.started != nil {
+		f.started <- name
+	}
 	if f.removed != "" {
 		if err := f.conn.Emit(SYSTEMD_PATH, SYSTEMD_MANAGER_IFACE+".JobRemoved", uint32(1), f.removed, name, "done"); err != nil {
 			return "", dbus.MakeFailedError(err)
@@ -87,5 +122,76 @@ func TestRunJobWaitsForItsOwnJob(t *testing.T) {
 	defer m.jobsMu.Unlock()
 	if len(m.jobs) != 0 {
 		t.Errorf("%d jobs still registered after giving up", len(m.jobs))
+	}
+}
+
+func TestListServicesThroughManager(t *testing.T) {
+	fake := &fakeManager{units: []unitStatus{
+		{Name: "mpd.service", Description: "Music Player Daemon", LoadState: "loaded", ActiveState: "active", SubState: "running", Path: unitPath("mpd.service"), JobPath: "/"},
+		{Name: "gone.service", LoadState: "not-found", Path: unitPath("gone.service"), JobPath: "/"},
+	}}
+	m := exportManager(t, context.Background(), fake)
+	exportUnit(t, fake, "mpd.service", fakeUnit{
+		"UnitFileState": dbus.MakeVariant("enabled"),
+	})
+
+	s := &SystemdBackend{}
+	got, err := s.listServices(m, ScopeUser, []config.SystemdService{{Name: "mpd.service", URL: ":8080"}, {Name: "gone.service"}})
+	if err != nil {
+		t.Fatalf("listServices: %v", err)
+	}
+	want := []Service{{
+		Name: "mpd.service", Scope: ScopeUser, ActiveState: "active", Running: true,
+		Enabled: true, Exists: true, Description: "Music Player Daemon", URL: ":8080",
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("listServices =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestRefreshServiceThroughManager(t *testing.T) {
+	fake := &fakeManager{}
+	m := exportManager(t, context.Background(), fake)
+	exportUnit(t, fake, "mpd.service", fakeUnit{
+		"UnitFileState": dbus.MakeVariant("disabled"),
+		"ActiveState":   dbus.MakeVariant("inactive"),
+		"SubState":      dbus.MakeVariant("dead"),
+		"Description":   dbus.MakeVariant("Music Player Daemon"),
+	})
+
+	s := &SystemdBackend{
+		userManager: m,
+		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}}},
+		cache:       cache.New[[]Service](0),
+	}
+	got, err := s.RefreshService(context.Background(), "mpd.service", ScopeUser)
+	if err != nil {
+		t.Fatalf("RefreshService: %v", err)
+	}
+	want := Service{
+		Name: "mpd.service", Scope: ScopeUser, ActiveState: "inactive",
+		Exists: true, Description: "Music Player Daemon", URL: ":8080",
+	}
+	if *got != want {
+		t.Errorf("RefreshService = %+v, want %+v", *got, want)
+	}
+}
+
+func TestStartServiceSendsTheEscapedName(t *testing.T) {
+	const unit = `pw-vol@Sendspin:\x2b10\x25.service`
+	job := dbus.ObjectPath("/org/freedesktop/systemd1/job/1")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	fake := &fakeManager{job: job, removed: job, started: make(chan string, 1)}
+	s := &SystemdBackend{
+		userManager: exportManager(t, ctx, fake),
+		listener:    &Listener{userWatched: map[string]bool{unit: true}},
+	}
+
+	if err := s.StartService(unit, ScopeUser); err != nil {
+		t.Fatalf("StartService: %v", err)
+	}
+	if got := <-fake.started; got != unit {
+		t.Errorf("StartUnit got %q, want %q", got, unit)
 	}
 }
