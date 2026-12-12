@@ -47,7 +47,7 @@ func New(
 	var b Backend
 	var err error
 
-	if b.Bluetooth, err = bluetooth.New(ctx, btcfg); err != nil {
+	if b.Bluetooth, err = bluetooth.New(ctx, btcfg, &b.buses); err != nil {
 		return nil, err
 	}
 
