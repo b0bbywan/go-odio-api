@@ -94,7 +94,7 @@ func (b *BluetoothBackend) cancelScanTimer() {
 func (b *BluetoothBackend) handleDiscoveredDevice(path dbusx.ObjectPath, props map[string]dbusx.Variant) {
 	// Ignore devices belonging to another adapter.
 	if adapterVar, ok := props[BT_PROP_ADAPTER]; ok {
-		if ap, ok := adapterVar.Value().(dbusx.ObjectPath); ok && string(ap) != BLUETOOTH_PATH {
+		if ap, ok := dbusx.Extract[dbusx.ObjectPath](adapterVar); ok && string(ap) != BLUETOOTH_PATH {
 			return
 		}
 	}
