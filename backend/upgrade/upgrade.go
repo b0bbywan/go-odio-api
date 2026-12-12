@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/systemd"
 	"github.com/b0bbywan/go-odio-api/config"
@@ -173,7 +172,7 @@ func (u *UpgradeBackend) StartUpgrade() error {
 		return ErrUpgradeInProgress
 	}
 	logger.Info("[upgrade] triggering upgrade unit %s, emitting running", u.upgradeUnit)
-	if err := u.systemd.TriggerUserUnit(u.ctx, u.upgradeUnit); err != nil {
+	if err := u.systemd.TriggerUserUnit(u.upgradeUnit); err != nil {
 		// The run started and failed to launch; record the verdict rather than
 		// rewinding to idle, so the UI shows the failure.
 		u.run.finish(false)
@@ -257,9 +256,7 @@ func (u *UpgradeBackend) resumeIfRunning() {
 		return
 	}
 	socketRun := u.run.isRunning() && u.run.origin() == originSocket
-	ctx, cancel := context.WithTimeout(u.ctx, 5*time.Second)
-	svc, err := u.systemd.RefreshService(ctx, u.upgradeUnit, systemd.ScopeUser)
-	cancel()
+	svc, err := u.systemd.RefreshService(u.upgradeUnit, systemd.ScopeUser)
 	switch {
 	case err == nil && svc.ActiveState == "activating":
 		// the unit's, whether restored as such, adopted from the socket, or new.
