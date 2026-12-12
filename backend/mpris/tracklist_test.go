@@ -408,7 +408,7 @@ func TestGetTracklist(t *testing.T) {
 	})
 }
 
-// Action guard tests run with a nil D-Bus conn: any guard passing through
+// Action guard tests run with a nil D-Bus client: any guard passing through
 // to callMethod would panic.
 
 func TestGoToValidation(t *testing.T) {
@@ -592,7 +592,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 		l, b := newListener()
 		// Tracks matching the cache must be skipped (dedup for players that
 		// emit both TrackListReplaced and the property change): with a nil
-		// conn, going through the refresh would panic on the metadata fetch.
+		// client, going through the refresh would panic on the metadata fetch.
 		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE, map[string]dbus.Variant{
 			"CanEditTracks": dbus.MakeVariant(true),
 			"Tracks":        dbus.MakeVariant([]dbus.ObjectPath{"/track/1", "/track/2"}),
@@ -617,7 +617,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("unrelated invalidated property does not refetch", func(t *testing.T) {
 		l, b := newListener()
-		// With a nil conn, a refetch would panic — not reaching D-Bus is the assertion.
+		// With a nil client, a refetch would panic — not reaching D-Bus is the assertion.
 		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE,
 			map[string]dbus.Variant{}, []string{"CanEditTracks"}))
 

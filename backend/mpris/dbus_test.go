@@ -125,9 +125,9 @@ func TestCallTimeoutError(t *testing.T) {
 
 	start := time.Now()
 	_, err := b.getProperty(name, MPRIS_TRACKLIST_IFACE, "Tracks")
-	var timeoutErr *dbusTimeoutError
+	var timeoutErr *dbusx.TimeoutError
 	if !errors.As(err, &timeoutErr) {
-		t.Fatalf("getProperty error = %v, want dbusTimeoutError", err)
+		t.Fatalf("getProperty error = %v, want dbusx.TimeoutError", err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("call took %s, deadline not enforced", elapsed)
