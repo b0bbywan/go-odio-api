@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
@@ -76,8 +75,8 @@ func TestIsInternalNilBackend(t *testing.T) {
 }
 
 func TestPublicServicesFiltersInternal(t *testing.T) {
-	backend := &SystemdBackend{cache: cache.New[[]Service](0)}
-	backend.cache.Set(cacheKey, []Service{
+	backend := &SystemdBackend{}
+	backend.cache.Store([]Service{
 		{Name: "public.service", Scope: ScopeUser},
 		{Name: "upgrade.service", Scope: ScopeUser, Internal: true},
 		{Name: "mpd.service", Scope: ScopeUser},

@@ -3,10 +3,10 @@ package systemd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
@@ -27,7 +27,6 @@ func New(ctx context.Context, config *config.SystemdConfig, buses *dbusx.Buses) 
 		buses:  buses,
 		ctx:    ctx,
 		config: config,
-		cache:  cache.New[[]Service](0), // TTL=0 = no expiration
 		events: make(chan events.Event, 32),
 	}, nil
 }
@@ -172,7 +171,7 @@ func (s *SystemdBackend) Execute(
 
 func (s *SystemdBackend) ListServices() ([]Service, error) {
 	// Check the cache first
-	if services, ok := s.cache.Get(cacheKey); ok {
+	if services := s.cache.Load(); services != nil {
 		logger.Debug("[systemd] returning %d units from cache", len(services))
 		return services, nil
 	}
@@ -197,7 +196,7 @@ func (s *SystemdBackend) ListServices() ([]Service, error) {
 	logger.Debug("[systemd] loaded %d units in %s", len(out), elapsed)
 
 	// Update the cache
-	s.cache.Set(cacheKey, out)
+	s.cache.Store(out)
 
 	return out, nil
 }
@@ -220,11 +219,7 @@ func (s *SystemdBackend) PublicServices() ([]Service, error) {
 
 // GetService retrieves a specific service from the cache
 func (s *SystemdBackend) GetService(name string, scope UnitScope) (*Service, bool) {
-	services, ok := s.cache.Get(cacheKey)
-	if !ok {
-		return nil, false
-	}
-
+	services := s.cache.Load()
 	i := indexService(services, name, scope)
 	if i < 0 {
 		return nil, false
@@ -235,13 +230,14 @@ func (s *SystemdBackend) GetService(name string, scope UnitScope) (*Service, boo
 
 // UpdateService updates a specific service in the cache
 func (s *SystemdBackend) UpdateService(updated Service) error {
-	services, ok := s.cache.Get(cacheKey)
-	if !ok {
+	services := s.cache.Load()
+	if services == nil {
 		// If no cache, reload everything
 		_, err := s.ListServices()
 		return err
 	}
 
+	services = slices.Clone(services)
 	if i := indexService(services, updated.Name, updated.Scope); i >= 0 {
 		services[i] = updated
 	} else {
@@ -249,7 +245,7 @@ func (s *SystemdBackend) UpdateService(updated Service) error {
 		services = append(services, updated)
 	}
 
-	s.cache.Set(cacheKey, services)
+	s.cache.Store(services)
 	return nil
 }
 

@@ -3,14 +3,11 @@ package systemd
 import (
 	"testing"
 
-	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
 func TestGetService(t *testing.T) {
-	backend := &SystemdBackend{
-		cache: cache.New[[]Service](0),
-	}
+	backend := &SystemdBackend{}
 
 	// Populate cache with test services
 	services := []Service{
@@ -33,7 +30,7 @@ func TestGetService(t *testing.T) {
 			Description: "Test Service 2",
 		},
 	}
-	backend.cache.Set(cacheKey, services)
+	backend.cache.Store(services)
 
 	tests := []struct {
 		name      string
@@ -113,9 +110,7 @@ func TestGetService(t *testing.T) {
 }
 
 func TestGetServiceEmptyCache(t *testing.T) {
-	backend := &SystemdBackend{
-		cache: cache.New[[]Service](0),
-	}
+	backend := &SystemdBackend{}
 
 	svc, found := backend.GetService("test.service", ScopeSystem)
 	if found {
@@ -127,9 +122,7 @@ func TestGetServiceEmptyCache(t *testing.T) {
 }
 
 func TestUpdateService(t *testing.T) {
-	backend := &SystemdBackend{
-		cache: cache.New[[]Service](0),
-	}
+	backend := &SystemdBackend{}
 
 	// Initial cache state
 	initialServices := []Service{
@@ -146,7 +139,7 @@ func TestUpdateService(t *testing.T) {
 			Enabled: false,
 		},
 	}
-	backend.cache.Set(cacheKey, initialServices)
+	backend.cache.Store(initialServices)
 
 	// Update an existing service
 	updatedService := Service{
@@ -189,9 +182,7 @@ func TestUpdateService(t *testing.T) {
 }
 
 func TestUpdateServiceAddNew(t *testing.T) {
-	backend := &SystemdBackend{
-		cache: cache.New[[]Service](0),
-	}
+	backend := &SystemdBackend{}
 
 	// Initial cache with one service
 	initialServices := []Service{
@@ -200,7 +191,7 @@ func TestUpdateServiceAddNew(t *testing.T) {
 			Scope: ScopeSystem,
 		},
 	}
-	backend.cache.Set(cacheKey, initialServices)
+	backend.cache.Store(initialServices)
 
 	// Add a new service
 	newService := Service{
@@ -225,7 +216,7 @@ func TestUpdateServiceAddNew(t *testing.T) {
 	}
 
 	// Verify we now have 2 services in cache
-	services, _ := backend.cache.Get(cacheKey)
+	services := backend.cache.Load()
 	if len(services) != 2 {
 		t.Errorf("Cache should contain 2 services, got %d", len(services))
 	}

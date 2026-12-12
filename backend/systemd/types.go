@@ -33,7 +33,6 @@ type UnitScope string
 const (
 	ScopeSystem UnitScope = "system"
 	ScopeUser   UnitScope = "user"
-	cacheKey    string    = "services"
 
 	SYSTEMD_BUS_NAME      = "org.freedesktop.systemd1"
 	SYSTEMD_PATH          = "/org/freedesktop/systemd1"
@@ -63,7 +62,7 @@ type SystemdBackend struct {
 	config      *config.SystemdConfig // Comes from the config
 
 	// permanent cache (no expiration)
-	cache *cache.Cache[[]Service]
+	cache cache.Value[[]Service]
 
 	// listener for systemd changes
 	listener *Listener
