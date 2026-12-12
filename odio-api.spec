@@ -6,6 +6,9 @@ License:        BSD-2-Clause
 URL:            https://github.com/b0bbywan/go-odio-api
 Source0:        https://github.com/b0bbywan/go-odio-api/archive/refs/tags/v%{version}.tar.gz
 
+# Stripped at link time (-s -w): nothing left for debuginfo.
+%global debug_package %{nil}
+
 BuildRequires:  golang
 BuildRequires:  git
 
@@ -19,7 +22,7 @@ Web API for mpris, pulseaudio and systemd.
 # Dossier temporaire pour le binaire
 mkdir -p %{_tmppath}/bin
 export GO111MODULE=on
-go build -o %{_tmppath}/bin/odio-api github.com/b0bbywan/go-odio-api
+go build -trimpath -ldflags="-s -w" -o %{_tmppath}/bin/odio-api github.com/b0bbywan/go-odio-api
 
 %install
 install -d %{buildroot}%{_bindir}

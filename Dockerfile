@@ -38,8 +38,8 @@ RUN GOOS=${TARGETOS} \
     GOARCH=${TARGETARCH} \
     GOARM=$(echo "${TARGETVARIANT}" | sed 's/^v//') \
     CGO_ENABLED=0 \
-    go build \
-      -ldflags="-X 'github.com/b0bbywan/go-odio-api/config.AppVersion=${VERSION}'" \
+    go build -trimpath \
+      -ldflags="-s -w -X 'github.com/b0bbywan/go-odio-api/config.AppVersion=${VERSION}'" \
       -o bin/odio-api .
 
 # =========================
