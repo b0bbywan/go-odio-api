@@ -3,8 +3,6 @@ package systemd
 import (
 	"context"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -75,7 +73,7 @@ func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
 	}
 
 	sub, err := bus.Client(l.backend.config.Timeout).Subscribe(
-		func(sig *dbus.Signal) { l.handleSignal(sig, scope) },
+		func(sig *dbusx.Signal) { l.handleSignal(sig, scope) },
 		// checkUnit only reads SubState, a property of the Unit interface.
 		dbusx.Match{
 			Sender:        SYSTEMD_BUS_NAME,
@@ -94,7 +92,7 @@ func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
 	return nil
 }
 
-func (l *Listener) checkUnit(sig *dbus.Signal, scope UnitScope) (string, bool) {
+func (l *Listener) checkUnit(sig *dbusx.Signal, scope UnitScope) (string, bool) {
 	// Extract unit name from the path
 	unitName := unitNameFromPath(sig.Path)
 	if unitName == "" {
@@ -110,7 +108,7 @@ func (l *Listener) checkUnit(sig *dbus.Signal, scope UnitScope) (string, bool) {
 	if len(sig.Body) < 2 {
 		return unitName, false
 	}
-	changed, ok := sig.Body[1].(map[string]dbus.Variant)
+	changed, ok := sig.Body[1].(map[string]dbusx.Variant)
 	if !ok {
 		return unitName, false
 	}
@@ -154,7 +152,7 @@ func (l *Listener) Watched(unitName string, scope UnitScope) bool {
 	}
 }
 
-func (l *Listener) handleSignal(sig *dbus.Signal, scope UnitScope) {
+func (l *Listener) handleSignal(sig *dbusx.Signal, scope UnitScope) {
 	unitName, ok := l.checkUnit(sig, scope)
 	if !ok {
 		return

@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	sysdbus "github.com/coreos/go-systemd/v22/dbus"
-	"github.com/godbus/dbus/v5"
+
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
 // unitNameFromPath extracts the unit name from the D-Bus path
 // Ex: /org/freedesktop/systemd1/unit/spotifyd_2eservice -> spotifyd.service
-func unitNameFromPath(path dbus.ObjectPath) string {
+func unitNameFromPath(path dbusx.ObjectPath) string {
 	s := string(path)
 	const prefix = "/org/freedesktop/systemd1/unit/"
 	if !strings.HasPrefix(s, prefix) {
