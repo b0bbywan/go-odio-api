@@ -7,6 +7,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
@@ -14,8 +15,6 @@ import (
 func newPlayer(backend *MPRISBackend, busName string) *Player {
 	return &Player{
 		backend: backend,
-		conn:    backend.conn,
-		timeout: backend.timeout,
 		BusName: busName,
 	}
 }
@@ -59,19 +58,19 @@ func (p *Player) CanControl() bool {
 // the `dbus` and `iface` tags.
 func (p *Player) loadFromDBus() error {
 	// Retrieve the unique name via GetNameOwner
-	owner, err := p.backend.getNameOwner(p.BusName)
+	owner, err := p.backend.bus.NameOwner(p.BusName)
 	if err != nil {
 		return err
 	}
 	p.uniqueName = owner
 
 	// Retrieve all properties from both interfaces in 2 calls instead of ~15
-	propsMediaPlayer2, err := p.getAllProperties(MPRIS_INTERFACE)
+	propsMediaPlayer2, err := p.backend.object(p.BusName).GetAll(MPRIS_INTERFACE)
 	if err != nil {
 		return err
 	}
 
-	propsPlayer, err := p.getAllProperties(MPRIS_PLAYER_IFACE)
+	propsPlayer, err := p.backend.object(p.BusName).GetAll(MPRIS_PLAYER_IFACE)
 	if err != nil {
 		return err
 	}
@@ -93,7 +92,7 @@ func (p *Player) loadFromDBus() error {
 		dbusTag := fieldType.Tag.Get("dbus")
 		ifaceTag := fieldType.Tag.Get("iface")
 
-		// Ignore fields without dbus tag (conn, BusName, Capabilities)
+		// Ignore fields without dbus tag (backend, BusName, Capabilities)
 		if dbusTag == "" {
 			continue
 		}
@@ -112,17 +111,17 @@ func (p *Player) loadFromDBus() error {
 		// Handle according to field type
 		switch field.Kind() {
 		case reflect.String:
-			if val, ok := extract[string](variant); ok {
+			if val, ok := dbusx.Extract[string](variant); ok {
 				field.SetString(val)
 			}
 
 		case reflect.Bool:
-			if val, ok := extract[bool](variant); ok {
+			if val, ok := dbusx.Extract[bool](variant); ok {
 				field.SetBool(val)
 			}
 
 		case reflect.Float64:
-			if val, ok := extract[float64](variant); ok {
+			if val, ok := dbusx.Extract[float64](variant); ok {
 				field.SetFloat(val)
 			}
 
@@ -130,19 +129,19 @@ func (p *Player) loadFromDBus() error {
 			// Volume is *float64 so we can distinguish "muted to 0" from
 			// "player does not expose the property" (nil → JSON-omitted).
 			if field.Type().Elem().Kind() == reflect.Float64 {
-				if val, ok := extract[float64](variant); ok {
+				if val, ok := dbusx.Extract[float64](variant); ok {
 					field.Set(reflect.ValueOf(&val))
 				}
 			}
 
 		case reflect.Int64:
-			if val, ok := extract[int64](variant); ok {
+			if val, ok := dbusx.Extract[int64](variant); ok {
 				field.SetInt(val)
 			}
 
 		case reflect.Slice:
 			if field.Type().Elem().Kind() == reflect.String {
-				if val, ok := extract[[]string](variant); ok {
+				if val, ok := dbusx.Extract[[]string](variant); ok {
 					field.Set(reflect.ValueOf(val))
 				}
 			}
@@ -168,7 +167,7 @@ func (p *Player) loadFromDBus() error {
 // loadTracklist probes the optional TrackList interface. Never fails:
 // any error just leaves the player marked as not supporting tracklists.
 func (p *Player) loadTracklist() {
-	props, err := p.getAllProperties(MPRIS_TRACKLIST_IFACE)
+	props, err := p.backend.object(p.BusName).GetAll(MPRIS_TRACKLIST_IFACE)
 	if err != nil {
 		logger.Debug("[mpris] no tracklist for %s: %v", p.BusName, err)
 		return
@@ -181,7 +180,7 @@ func (p *Player) loadTracklist() {
 	p.TracklistSupported = true
 
 	if v, ok := props["CanEditTracks"]; ok {
-		if canEdit, ok := extract[bool](v); ok {
+		if canEdit, ok := dbusx.Extract[bool](v); ok {
 			p.CanEditTracks = canEdit
 		}
 	}
@@ -236,7 +235,7 @@ func trackFromSignalMetadata(meta map[string]dbus.Variant) Track {
 // setFromProp sets the Capabilities field whose `dbus` tag matches name;
 // no-op when no field matches or the variant does not hold a bool.
 func (c *Capabilities) setFromProp(name string, variant dbus.Variant) {
-	val, ok := extract[bool](variant)
+	val, ok := dbusx.Extract[bool](variant)
 	if !ok {
 		return
 	}

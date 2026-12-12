@@ -61,12 +61,12 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 	// Body[1] = changed properties (map[string]Variant)
 	// Body[2] = invalidated properties ([]string)
 
-	iface, ok := arg[string](sig, 0)
+	iface, ok := dbusx.Arg[string](sig, 0)
 	if !ok {
 		return
 	}
 
-	changed, ok := arg[map[string]dbus.Variant](sig, 1)
+	changed, ok := dbusx.Arg[map[string]dbus.Variant](sig, 1)
 	if !ok {
 		return
 	}
@@ -95,7 +95,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 			}
 			return
 		}
-		if invalidated, ok := arg[[]string](sig, 2); ok && slices.Contains(invalidated, "Tracks") {
+		if invalidated, ok := dbusx.Arg[[]string](sig, 2); ok && slices.Contains(invalidated, "Tracks") {
 			l.refetchTracklist(busName)
 		}
 		return
@@ -106,7 +106,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbus.Signal) {
 
 	// Check if PlaybackStatus changed for deduplication
 	if statusVar, hasStatus := changed["PlaybackStatus"]; hasStatus {
-		if status, ok := extract[string](statusVar); ok {
+		if status, ok := dbusx.Extract[string](statusVar); ok {
 			newStatus := PlaybackStatus(status)
 
 			// Deduplication
@@ -249,7 +249,7 @@ func (l *Listener) handleTrackListSignal(busName string, sig *dbus.Signal) {
 // handleTrackListReplaced processes a wholesale tracklist replacement.
 // Body[0] = new track IDs; Body[1] = current track (unused)
 func (l *Listener) handleTrackListReplaced(busName string, sig *dbus.Signal) {
-	ids, ok := arg[[]dbus.ObjectPath](sig, 0)
+	ids, ok := dbusx.Arg[[]dbus.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
@@ -260,11 +260,11 @@ func (l *Listener) handleTrackListReplaced(busName string, sig *dbus.Signal) {
 // handleTrackAdded processes a track insertion.
 // Body[0] = track metadata; Body[1] = the track it was inserted after
 func (l *Listener) handleTrackAdded(busName string, sig *dbus.Signal) {
-	meta, ok := arg[map[string]dbus.Variant](sig, 0)
+	meta, ok := dbusx.Arg[map[string]dbus.Variant](sig, 0)
 	if !ok {
 		return
 	}
-	afterTrack, ok := arg[dbus.ObjectPath](sig, 1)
+	afterTrack, ok := dbusx.Arg[dbus.ObjectPath](sig, 1)
 	if !ok {
 		return
 	}
@@ -277,7 +277,7 @@ func (l *Listener) handleTrackAdded(busName string, sig *dbus.Signal) {
 // handleTrackRemoved processes a track removal.
 // Body[0] = removed track ID
 func (l *Listener) handleTrackRemoved(busName string, sig *dbus.Signal) {
-	trackID, ok := arg[dbus.ObjectPath](sig, 0)
+	trackID, ok := dbusx.Arg[dbus.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
@@ -290,11 +290,11 @@ func (l *Listener) handleTrackRemoved(busName string, sig *dbus.Signal) {
 // handleTrackMetadataChanged processes per-track metadata updates.
 // Body[0] = track ID; Body[1] = new metadata
 func (l *Listener) handleTrackMetadataChanged(busName string, sig *dbus.Signal) {
-	trackID, ok := arg[dbus.ObjectPath](sig, 0)
+	trackID, ok := dbusx.Arg[dbus.ObjectPath](sig, 0)
 	if !ok {
 		return
 	}
-	meta, ok := arg[map[string]dbus.Variant](sig, 1)
+	meta, ok := dbusx.Arg[map[string]dbus.Variant](sig, 1)
 	if !ok {
 		return
 	}
