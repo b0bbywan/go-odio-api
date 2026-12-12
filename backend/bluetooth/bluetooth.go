@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
@@ -157,7 +155,7 @@ func (b *BluetoothBackend) NewPairing() error {
 
 	// RegisterAgent
 	if err := b.registerAgent(); err != nil {
-		if dbusErr, ok := err.(*dbus.Error); ok && dbusErr.Name == "org.bluez.Error.AlreadyExists" {
+		if dbusErr, ok := err.(*dbusx.Error); ok && dbusErr.Name == "org.bluez.Error.AlreadyExists" {
 			logger.Info("[bluetooth] agent already registered")
 		} else {
 			logger.Warn("[bluetooth] failed to register agent: %v", err)

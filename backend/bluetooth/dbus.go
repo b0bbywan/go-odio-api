@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
@@ -14,7 +13,7 @@ import (
 
 var macRegex = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
 
-func (b *BluetoothBackend) getAdapterProp(prop BluetoothState) (dbus.Variant, error) {
+func (b *BluetoothBackend) getAdapterProp(prop BluetoothState) (dbusx.Variant, error) {
 	return b.adapter().Get(BLUETOOTH_ADAPTER, prop.String())
 }
 
@@ -68,12 +67,12 @@ func (b *BluetoothBackend) exportAgent(agent *bluezAgent) error {
 }
 
 func (b *BluetoothBackend) getObj(prefix, path string) dbusx.Object {
-	return b.bus.Object(prefix, dbus.ObjectPath(path))
+	return b.bus.Object(prefix, dbusx.ObjectPath(path))
 }
 
 // iterateAdapterDevices iterates over all devices belonging to our adapter
 // and calls the provided function for each device
-func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbus.ObjectPath, props map[string]dbus.Variant) bool) error {
+func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbusx.ObjectPath, props map[string]dbusx.Variant) bool) error {
 	managedObjects, err := b.getManagedObjects()
 	if err != nil {
 		return err
@@ -87,7 +86,7 @@ func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbus.ObjectPath, p
 
 		// Filter by adapter
 		if adapterPathVar, ok := dev[BT_PROP_ADAPTER]; ok {
-			adapterPath, ok := adapterPathVar.Value().(dbus.ObjectPath)
+			adapterPath, ok := adapterPathVar.Value().(dbusx.ObjectPath)
 			if !ok {
 				logger.Warn("[bluetooth] invalid adapter path type for device %v", path)
 				continue
@@ -112,7 +111,7 @@ func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbus.ObjectPath, p
 func (b *BluetoothBackend) listDevices() ([]BluetoothDevice, error) {
 	devices := []BluetoothDevice{}
 
-	err := b.iterateAdapterDevices(func(path dbus.ObjectPath, props map[string]dbus.Variant) bool {
+	err := b.iterateAdapterDevices(func(path dbusx.ObjectPath, props map[string]dbusx.Variant) bool {
 		devices = append(devices, BluetoothDevice{
 			Address:   extractString(props, BT_PROP_ADDRESS),
 			Name:      extractString(props, BT_PROP_NAME),
@@ -127,12 +126,12 @@ func (b *BluetoothBackend) listDevices() ([]BluetoothDevice, error) {
 	return devices, err
 }
 
-func extractString(props map[string]dbus.Variant, key string) string {
+func extractString(props map[string]dbusx.Variant, key string) string {
 	s, _ := dbusx.Prop[string](props, key)
 	return s
 }
 
-func extractBoolProp(props map[string]dbus.Variant, key BluetoothState) bool {
+func extractBoolProp(props map[string]dbusx.Variant, key BluetoothState) bool {
 	v, _ := dbusx.Prop[bool](props, key.String())
 	return v
 }
@@ -147,13 +146,13 @@ func validateAddress(address string) error {
 
 // devicePath derives the BlueZ object path for a device on our adapter:
 // AA:BB:CC:DD:EE:FF -> /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF
-func devicePath(address string) dbus.ObjectPath {
+func devicePath(address string) dbusx.ObjectPath {
 	mac := strings.ReplaceAll(strings.ToUpper(address), ":", "_")
-	return dbus.ObjectPath(BLUETOOTH_PATH + "/dev_" + mac)
+	return dbusx.ObjectPath(BLUETOOTH_PATH + "/dev_" + mac)
 }
 
 // addressFromPath is the inverse of devicePath; returns "" if path is not a device path.
-func addressFromPath(path dbus.ObjectPath) string {
+func addressFromPath(path dbusx.ObjectPath) string {
 	s := string(path)
 	idx := strings.LastIndex(s, "/dev_")
 	if idx == -1 {
@@ -181,8 +180,8 @@ func (b *BluetoothBackend) stopDiscovery() error {
 // setDiscoveryFilter restricts discovery to BR/EDR (classic) transport, which
 // is what audio speakers/headphones use, and cuts down on BLE noise.
 func (b *BluetoothBackend) setDiscoveryFilter() error {
-	filter := map[string]dbus.Variant{
-		"Transport": dbus.MakeVariant("bredr"),
+	filter := map[string]dbusx.Variant{
+		"Transport": dbusx.MakeVariant("bredr"),
 	}
 	if err := b.adapter().Call(ADAPTER_DISCOVERY_FILTER, filter); err != nil {
 		logger.Warn("[bluetooth] failed to set discovery filter: %v", err)
@@ -193,11 +192,11 @@ func (b *BluetoothBackend) setDiscoveryFilter() error {
 
 // connectDevice gets the pairing deadline: a first connect bonds the device
 // and takes several seconds, well past the generic call timeout.
-func (b *BluetoothBackend) connectDevice(path dbus.ObjectPath) error {
+func (b *BluetoothBackend) connectDevice(path dbusx.ObjectPath) error {
 	return b.getObj(BLUETOOTH_PREFIX, string(path)).CallTimeout(b.pairingTimeout, DEVICE_CONNECT)
 }
 
-func (b *BluetoothBackend) disconnectDevice(path dbus.ObjectPath) error {
+func (b *BluetoothBackend) disconnectDevice(path dbusx.ObjectPath) error {
 	return b.getObj(BLUETOOTH_PREFIX, string(path)).Call(DEVICE_DISCONNECT)
 }
 
@@ -225,7 +224,7 @@ func (b *BluetoothBackend) isDiscoverable() bool {
 
 func (b *BluetoothBackend) hasConnectedDevices() bool {
 	connected := false
-	err := b.iterateAdapterDevices(func(path dbus.ObjectPath, props map[string]dbus.Variant) bool {
+	err := b.iterateAdapterDevices(func(path dbusx.ObjectPath, props map[string]dbusx.Variant) bool {
 		if extractBoolProp(props, BT_STATE_CONNECTED) {
 			connected = true
 			return false // stop iterating
@@ -238,7 +237,7 @@ func (b *BluetoothBackend) hasConnectedDevices() bool {
 	return connected
 }
 
-func (b *BluetoothBackend) trustDevice(path dbus.ObjectPath) bool {
+func (b *BluetoothBackend) trustDevice(path dbusx.ObjectPath) bool {
 	obj := b.getObj(BLUETOOTH_PREFIX, string(path))
 	if err := obj.Set(BLUETOOTH_DEVICE, BT_STATE_TRUSTED.String(), true); err != nil {
 		logger.Warn("[bluetooth] failed to trust device: %v", err)
@@ -291,9 +290,9 @@ func (b *BluetoothBackend) SetTimeOut(prop string) error {
 	return nil
 }
 
-func (b *BluetoothBackend) getManagedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, error) {
+func (b *BluetoothBackend) getManagedObjects() (map[dbusx.ObjectPath]map[string]map[string]dbusx.Variant, error) {
 	objManager := b.getObj(BLUETOOTH_PREFIX, "/")
-	var managedObjects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
+	var managedObjects map[dbusx.ObjectPath]map[string]map[string]dbusx.Variant
 	if err := objManager.Store(&managedObjects, MANAGED_OBJECTS); err != nil {
 		logger.Warn("[bluetooth] failed to query BlueZ managed objects: %v", err)
 		return nil, err
@@ -325,7 +324,7 @@ func (b *BluetoothBackend) CheckBluetoothSupport() error {
 func (b *BluetoothBackend) RequestNoInputOutputAgent(manager dbusx.Object) error {
 	if err := manager.Call(
 		REGISTER_AGENT,
-		dbus.ObjectPath(AGENT_PATH),
+		dbusx.ObjectPath(AGENT_PATH),
 		AGENT_CAPABILITY,
 	); err != nil {
 		logger.Warn("[bluetooth] failed to register agent with capability %s: %v", AGENT_CAPABILITY, err)
@@ -334,7 +333,7 @@ func (b *BluetoothBackend) RequestNoInputOutputAgent(manager dbusx.Object) error
 
 	if err := manager.Call(
 		REQUEST_AGENT,
-		dbus.ObjectPath(AGENT_PATH),
+		dbusx.ObjectPath(AGENT_PATH),
 	); err != nil {
 		logger.Warn("[bluetooth] failed to request default agent: %v", err)
 		return err
@@ -351,7 +350,7 @@ func (b *BluetoothBackend) unregisterAgent() {
 	manager := b.getObj(BLUETOOTH_PREFIX, BLUEZ_PATH)
 	if err := manager.Call(
 		UNREGISTER_AGENT,
-		dbus.ObjectPath(AGENT_PATH),
+		dbusx.ObjectPath(AGENT_PATH),
 	); err != nil {
 		logger.Warn("[bluetooth] failed to unregister agent %s: %v", AGENT_PATH, err)
 	}

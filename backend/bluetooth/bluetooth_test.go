@@ -4,8 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/events"
 )
@@ -26,44 +25,44 @@ func (b *BluetoothBackend) seedStatus(s BluetoothStatus) {
 func TestExtractString(t *testing.T) {
 	tests := []struct {
 		name     string
-		props    map[string]dbus.Variant
+		props    map[string]dbusx.Variant
 		key      string
 		expected string
 	}{
 		{
 			name: "valid string",
-			props: map[string]dbus.Variant{
-				"Name": dbus.MakeVariant("My Device"),
+			props: map[string]dbusx.Variant{
+				"Name": dbusx.MakeVariant("My Device"),
 			},
 			key:      "Name",
 			expected: "My Device",
 		},
 		{
 			name: "missing key",
-			props: map[string]dbus.Variant{
-				"Other": dbus.MakeVariant("value"),
+			props: map[string]dbusx.Variant{
+				"Other": dbusx.MakeVariant("value"),
 			},
 			key:      "Name",
 			expected: "",
 		},
 		{
 			name:     "empty map",
-			props:    map[string]dbus.Variant{},
+			props:    map[string]dbusx.Variant{},
 			key:      "Name",
 			expected: "",
 		},
 		{
 			name: "wrong type",
-			props: map[string]dbus.Variant{
-				"Name": dbus.MakeVariant(123),
+			props: map[string]dbusx.Variant{
+				"Name": dbusx.MakeVariant(123),
 			},
 			key:      "Name",
 			expected: "",
 		},
 		{
 			name: "empty string",
-			props: map[string]dbus.Variant{
-				"Name": dbus.MakeVariant(""),
+			props: map[string]dbusx.Variant{
+				"Name": dbusx.MakeVariant(""),
 			},
 			key:      "Name",
 			expected: "",
@@ -83,52 +82,52 @@ func TestExtractString(t *testing.T) {
 func TestExtractBoolProp(t *testing.T) {
 	tests := []struct {
 		name     string
-		props    map[string]dbus.Variant
+		props    map[string]dbusx.Variant
 		key      BluetoothState
 		expected bool
 	}{
 		{
 			name: "true value",
-			props: map[string]dbus.Variant{
-				"Connected": dbus.MakeVariant(true),
+			props: map[string]dbusx.Variant{
+				"Connected": dbusx.MakeVariant(true),
 			},
 			key:      BT_STATE_CONNECTED,
 			expected: true,
 		},
 		{
 			name: "false value",
-			props: map[string]dbus.Variant{
-				"Connected": dbus.MakeVariant(false),
+			props: map[string]dbusx.Variant{
+				"Connected": dbusx.MakeVariant(false),
 			},
 			key:      BT_STATE_CONNECTED,
 			expected: false,
 		},
 		{
 			name: "missing key",
-			props: map[string]dbus.Variant{
-				"Other": dbus.MakeVariant(true),
+			props: map[string]dbusx.Variant{
+				"Other": dbusx.MakeVariant(true),
 			},
 			key:      BT_STATE_CONNECTED,
 			expected: false,
 		},
 		{
 			name:     "empty map",
-			props:    map[string]dbus.Variant{},
+			props:    map[string]dbusx.Variant{},
 			key:      BT_STATE_CONNECTED,
 			expected: false,
 		},
 		{
 			name: "wrong type string",
-			props: map[string]dbus.Variant{
-				"Connected": dbus.MakeVariant("true"),
+			props: map[string]dbusx.Variant{
+				"Connected": dbusx.MakeVariant("true"),
 			},
 			key:      BT_STATE_CONNECTED,
 			expected: false,
 		},
 		{
 			name: "wrong type int",
-			props: map[string]dbus.Variant{
-				"Connected": dbus.MakeVariant(1),
+			props: map[string]dbusx.Variant{
+				"Connected": dbusx.MakeVariant(1),
 			},
 			key:      BT_STATE_CONNECTED,
 			expected: false,
@@ -189,55 +188,55 @@ func TestOnPropertiesChangedPaired(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		signal *dbus.Signal
+		signal *dbusx.Signal
 	}{
 		{
 			name:   "empty body",
-			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
+			signal: &dbusx.Signal{Path: "/dev/1", Body: []interface{}{}},
 		},
 		{
 			name:   "body too short",
-			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
+			signal: &dbusx.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
 		},
 		{
 			name: "body[1] wrong type",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{"org.bluez.Device1", "not a map"},
 			},
 		},
 		{
 			name: "no Paired key",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{
 					"org.bluez.Device1",
-					map[string]dbus.Variant{
-						"Name": dbus.MakeVariant("Speaker"),
+					map[string]dbusx.Variant{
+						"Name": dbusx.MakeVariant("Speaker"),
 					},
 				},
 			},
 		},
 		{
 			name: "Paired wrong type",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{
 					"org.bluez.Device1",
-					map[string]dbus.Variant{
-						"Paired": dbus.MakeVariant("yes"),
+					map[string]dbusx.Variant{
+						"Paired": dbusx.MakeVariant("yes"),
 					},
 				},
 			},
 		},
 		{
 			name: "Paired false",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{
 					"org.bluez.Device1",
-					map[string]dbus.Variant{
-						"Paired": dbus.MakeVariant(false),
+					map[string]dbusx.Variant{
+						"Paired": dbusx.MakeVariant(false),
 					},
 				},
 			},
@@ -257,43 +256,43 @@ func TestOnPropertiesChangedConnected(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		signal *dbus.Signal
+		signal *dbusx.Signal
 	}{
 		{
 			name:   "empty body",
-			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
+			signal: &dbusx.Signal{Path: "/dev/1", Body: []interface{}{}},
 		},
 		{
 			name:   "body too short",
-			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
+			signal: &dbusx.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
 		},
 		{
 			name: "body[1] wrong type",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{"org.bluez.Device1", 42},
 			},
 		},
 		{
 			name: "no Connected key",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{
 					"org.bluez.Device1",
-					map[string]dbus.Variant{
-						"Name": dbus.MakeVariant("Speaker"),
+					map[string]dbusx.Variant{
+						"Name": dbusx.MakeVariant("Speaker"),
 					},
 				},
 			},
 		},
 		{
 			name: "Connected wrong type",
-			signal: &dbus.Signal{
+			signal: &dbusx.Signal{
 				Path: "/dev/1",
 				Body: []interface{}{
 					"org.bluez.Device1",
-					map[string]dbus.Variant{
-						"Connected": dbus.MakeVariant("yes"),
+					map[string]dbusx.Variant{
+						"Connected": dbusx.MakeVariant("yes"),
 					},
 				},
 			},
@@ -314,12 +313,12 @@ func TestCancelIdleTimer(t *testing.T) {
 			t.Error("timer should have been cancelled by connected signal")
 		})
 
-		sig := &dbus.Signal{
+		sig := &dbusx.Signal{
 			Path: "/dev/1",
 			Body: []interface{}{
 				"org.bluez.Device1",
-				map[string]dbus.Variant{
-					"Connected": dbus.MakeVariant(true),
+				map[string]dbusx.Variant{
+					"Connected": dbusx.MakeVariant(true),
 				},
 			},
 		}
@@ -389,8 +388,8 @@ func TestManagedTimer(t *testing.T) {
 }
 
 // adapterSignal builds a PropertiesChanged signal on the adapter interface.
-func adapterSignal(changed map[string]dbus.Variant) *dbus.Signal {
-	return &dbus.Signal{
+func adapterSignal(changed map[string]dbusx.Variant) *dbusx.Signal {
+	return &dbusx.Signal{
 		Name: DBUS_PROP_IFACE + ".PropertiesChanged",
 		Path: BLUETOOTH_PATH,
 		Body: []interface{}{BLUETOOTH_ADAPTER, changed},
@@ -407,8 +406,8 @@ func TestOnSignalAdapterPoweredOff(t *testing.T) {
 		KnownDevices: []BluetoothDevice{{Address: "AA:BB:CC:DD:EE:FF"}},
 	})
 
-	b.onSignal(adapterSignal(map[string]dbus.Variant{
-		"Powered": dbus.MakeVariant(false),
+	b.onSignal(adapterSignal(map[string]dbusx.Variant{
+		"Powered": dbusx.MakeVariant(false),
 	}))
 
 	got := b.GetStatus()
@@ -438,21 +437,21 @@ func TestCheckAndStartIdleTimerNotPowered(t *testing.T) {
 }
 
 // interfacesAddedSignal builds an InterfacesAdded signal for a device.
-func interfacesAddedSignal(path string, dev map[string]dbus.Variant) *dbus.Signal {
-	return &dbus.Signal{
+func interfacesAddedSignal(path string, dev map[string]dbusx.Variant) *dbusx.Signal {
+	return &dbusx.Signal{
 		Name: DBUS_OBJ_MANAGER + ".InterfacesAdded",
 		Path: "/",
 		Body: []interface{}{
-			dbus.ObjectPath(path),
-			map[string]map[string]dbus.Variant{BLUETOOTH_DEVICE: dev},
+			dbusx.ObjectPath(path),
+			map[string]map[string]dbusx.Variant{BLUETOOTH_DEVICE: dev},
 		},
 	}
 }
 
 func TestOnSignalDiscovered(t *testing.T) {
-	dev := map[string]dbus.Variant{
-		"Address": dbus.MakeVariant("AA:BB:CC:DD:EE:FF"),
-		"Name":    dbus.MakeVariant("Speaker"),
+	dev := map[string]dbusx.Variant{
+		"Address": dbusx.MakeVariant("AA:BB:CC:DD:EE:FF"),
+		"Name":    dbusx.MakeVariant("Speaker"),
 	}
 
 	t.Run("merges device and emits event while scanning", func(t *testing.T) {
