@@ -1,0 +1,60 @@
+package dbusx
+
+import (
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+func ConnectSystem() (*Bus, error) {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return nil, err
+	}
+	return &Bus{conn: conn}, nil
+}
+
+func ConnectSession() (*Bus, error) {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return nil, err
+	}
+	return &Bus{conn: conn}, nil
+}
+
+func (b *Bus) Close() error {
+	return b.conn.Close()
+}
+
+func (b *Bus) Client(timeout time.Duration) *Client {
+	return &Client{bus: b, timeout: timeout}
+}
+
+func (c *Client) Object(dest string, path dbus.ObjectPath) Object {
+	return Object{obj: c.bus.conn.Object(dest, path), timeout: c.timeout}
+}
+
+func (c *Client) busObject() Object {
+	return Object{obj: c.bus.conn.BusObject(), timeout: c.timeout}
+}
+
+func (c *Client) ListNames() ([]string, error) {
+	var names []string
+	if err := c.busObject().Store(&names, busInterface+".ListNames"); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+func (c *Client) NameOwner(name string) (string, error) {
+	var owner string
+	if err := c.busObject().Store(&owner, busInterface+".GetNameOwner", name); err != nil {
+		return "", err
+	}
+	return owner, nil
+}
+
+// Export serves v's methods as iface at path; a nil v removes the export.
+func (c *Client) Export(v any, path dbus.ObjectPath, iface string) error {
+	return c.bus.conn.Export(v, path, iface)
+}
