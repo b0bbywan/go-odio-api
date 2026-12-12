@@ -260,8 +260,7 @@ func (s *SystemdBackend) UpdateService(updated Service) error {
 }
 
 // RefreshService reloads a specific service from systemd and updates the cache.
-// Its calls are bounded by callTimeout, not by ctx.
-func (s *SystemdBackend) RefreshService(_ context.Context, name string, scope UnitScope) (*Service, error) {
+func (s *SystemdBackend) RefreshService(name string, scope UnitScope) (*Service, error) {
 	props, err := s.managerForScope(scope).unit(name).GetAll(SYSTEMD_UNIT_IFACE)
 	if err != nil {
 		logger.Debug("[systemd] failed to get %s unit properties: %v", name, err)
@@ -374,7 +373,7 @@ func (s *SystemdBackend) StartService(name string, scope UnitScope) error {
 // TriggerUserUnit starts a user unit without waiting for completion; callers
 // observe the run through service.updated events instead (see the upgrade
 // backend). User scope only.
-func (s *SystemdBackend) TriggerUserUnit(_ context.Context, name string) error {
+func (s *SystemdBackend) TriggerUserUnit(name string) error {
 	return s.Execute(name, ScopeUser, (*manager).trigger)
 }
 
