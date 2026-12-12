@@ -3,13 +3,13 @@ package systemd
 import (
 	"testing"
 
-	"github.com/godbus/dbus/v5"
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
 func TestUnitNameFromPath(t *testing.T) {
 	tests := []struct {
 		name     string
-		path     dbus.ObjectPath
+		path     dbusx.ObjectPath
 		expected string
 	}{
 		{
