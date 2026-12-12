@@ -335,3 +335,25 @@ func TestParseUnitScope(t *testing.T) {
 		})
 	}
 }
+
+func TestUnitPath(t *testing.T) {
+	tests := map[string]string{
+		"spotifyd.service":       "spotifyd_2eservice",
+		"mpd-discplayer.service": "mpd_2ddiscplayer_2eservice",
+		"getty@tty1.service":     "getty_40tty1_2eservice",
+		"1password.service":      "_31password_2eservice",
+		"":                       "_",
+		// Template instances escaped by systemd-escape (odios#122).
+		`pw-vol@Sendspin:\x2b10\x25.service`: "pw_2dvol_40Sendspin_3a_5cx2b10_5cx25_2eservice",
+		`pw-vol@Sendspin:\x2d10\x25.service`: "pw_2dvol_40Sendspin_3a_5cx2d10_5cx25_2eservice",
+		"pw-vol@Sendspin:u10.service":        "pw_2dvol_40Sendspin_3au10_2eservice",
+	}
+	for name, escaped := range tests {
+		if got := unitPath(name); got != dbusx.ObjectPath(SYSTEMD_UNIT_PATH_PREFIX+escaped) {
+			t.Errorf("unitPath(%q) = %s, want %s", name, got, SYSTEMD_UNIT_PATH_PREFIX+escaped)
+		}
+		if name != "" && unitNameFromPath(unitPath(name)) != name {
+			t.Errorf("unitNameFromPath(unitPath(%q)) = %q", name, unitNameFromPath(unitPath(name)))
+		}
+	}
+}
