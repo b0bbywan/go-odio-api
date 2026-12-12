@@ -76,7 +76,14 @@ func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
 
 	sub, err := bus.Client(l.backend.config.Timeout).Subscribe(
 		func(sig *dbus.Signal) { l.handleSignal(sig, scope) },
-		dbusx.Match{Sender: SYSTEMD_BUS_NAME, PathNamespace: SYSTEMD_PATH},
+		// checkUnit only reads SubState, a property of the Unit interface.
+		dbusx.Match{
+			Sender:        SYSTEMD_BUS_NAME,
+			PathNamespace: SYSTEMD_PATH,
+			Interface:     dbusx.DBUS_PROP_IFACE,
+			Member:        dbusx.DBUS_PROP_CHANGED,
+			Arg0:          SYSTEMD_UNIT_IFACE,
+		},
 	)
 	if err != nil {
 		return err
