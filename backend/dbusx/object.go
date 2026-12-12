@@ -11,6 +11,8 @@ const (
 	busInterface = "org.freedesktop.DBus"
 
 	PropertiesInterface = busInterface + ".Properties"
+
+	introspectableInterface = busInterface + ".Introspectable"
 )
 
 func (o Object) Call(method string, args ...any) error {
