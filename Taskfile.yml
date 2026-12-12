@@ -24,7 +24,7 @@ vars:
       fi
   PKG_VERSION:
     sh: echo "{{.VERSION}}" | sed 's/^v//'
-  LDFLAGS: "-X 'github.com/b0bbywan/go-odio-api/config.AppVersion={{.VERSION}}'"
+  LDFLAGS: "-s -w -X 'github.com/b0bbywan/go-odio-api/config.AppVersion={{.VERSION}}'"
 
 tasks:
   default:
@@ -129,7 +129,7 @@ tasks:
     desc: Build the application (includes CSS compilation)
     deps: [css]
     cmds:
-      - go build -ldflags="{{.LDFLAGS}}" -o {{.BIN_DIR}}/odio-api .
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o {{.BIN_DIR}}/odio-api .
       - echo "✓ Built {{.BIN_DIR}}/odio-api (version {{.VERSION}})"
     sources:
       - "**/*.go"
@@ -149,7 +149,7 @@ tasks:
       CGO_ENABLED: "0"
     cmds:
       - mkdir -p dist
-      - go build -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-amd64 .
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-amd64 .
       - echo "✓ dist/odio-api-linux-amd64 ({{.VERSION}})"
 
   build:linux-armhf:
@@ -162,7 +162,7 @@ tasks:
       CGO_ENABLED: "0"
     cmds:
       - mkdir -p dist
-      - go build -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-armhf .
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-armhf .
       - echo "✓ dist/odio-api-linux-armhf ({{.VERSION}})"
 
   build:linux-armv7hf:
@@ -175,7 +175,7 @@ tasks:
       CGO_ENABLED: "0"
     cmds:
       - mkdir -p dist
-      - go build -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-armv7hf .
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-armv7hf .
       - echo "✓ dist/odio-api-linux-armv7hf ({{.VERSION}})"
 
   build:linux-arm64:
@@ -187,7 +187,7 @@ tasks:
       CGO_ENABLED: "0"
     cmds:
       - mkdir -p dist
-      - go build -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-arm64 .
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o dist/odio-api-linux-arm64 .
       - echo "✓ dist/odio-api-linux-arm64 ({{.VERSION}})"
 
   build:all-arch:
