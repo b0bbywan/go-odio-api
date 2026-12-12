@@ -3,8 +3,7 @@ package systemd
 import (
 	"context"
 	"sync"
-
-	"github.com/coreos/go-systemd/v22/dbus"
+	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
@@ -43,19 +42,27 @@ const (
 	SYSTEMD_UNIT_IFACE    = SYSTEMD_BUS_NAME + ".Unit"
 	SYSTEMD_MANAGER_IFACE = SYSTEMD_BUS_NAME + ".Manager"
 
-	SYSTEMD_METHOD_START_UNIT = SYSTEMD_MANAGER_IFACE + ".StartUnit"
+	SYSTEMD_METHOD_START_UNIT          = SYSTEMD_MANAGER_IFACE + ".StartUnit"
+	SYSTEMD_METHOD_STOP_UNIT           = SYSTEMD_MANAGER_IFACE + ".StopUnit"
+	SYSTEMD_METHOD_RESTART_UNIT        = SYSTEMD_MANAGER_IFACE + ".RestartUnit"
+	SYSTEMD_METHOD_ENABLE_UNIT_FILES   = SYSTEMD_MANAGER_IFACE + ".EnableUnitFiles"
+	SYSTEMD_METHOD_DISABLE_UNIT_FILES  = SYSTEMD_MANAGER_IFACE + ".DisableUnitFiles"
+	SYSTEMD_METHOD_RELOAD              = SYSTEMD_MANAGER_IFACE + ".Reload"
+	SYSTEMD_METHOD_LIST_UNITS_BY_NAMES = SYSTEMD_MANAGER_IFACE + ".ListUnitsByNames"
 
 	SYSTEMD_UNIT_PATH_PREFIX = SYSTEMD_PATH + "/unit/"
+
+	// callTimeout bounds each D-Bus call; config.Timeout is how long a unit
+	// may take to settle, not a call.
+	callTimeout = 5 * time.Second
 )
 
 type SystemdBackend struct {
-	sysConn  *dbus.Conn
-	userConn *dbus.Conn
-	// buses carry the listener's signal subscriptions; go-systemd keeps its
-	// own connections for the calls above.
-	buses  *dbusx.Buses
-	ctx    context.Context
-	config *config.SystemdConfig // Comes from the config
+	buses       *dbusx.Buses
+	sysManager  *manager
+	userManager *manager
+	ctx         context.Context
+	config      *config.SystemdConfig // Comes from the config
 
 	// permanent cache (no expiration)
 	cache *cache.Cache[[]Service]
@@ -79,6 +86,20 @@ type manager struct {
 	sub    *dbusx.Subscription
 }
 
+// unitStatus is one entry of ListUnitsByNames' a(ssssssouso) reply.
+type unitStatus struct {
+	Name        string
+	Description string
+	LoadState   string
+	ActiveState string
+	SubState    string
+	Followed    string
+	Path        dbusx.ObjectPath
+	JobID       uint32
+	JobType     string
+	JobPath     dbusx.ObjectPath
+}
+
 type Service struct {
 	Name        string          `json:"name"`
 	Scope       UnitScope       `json:"scope"`
@@ -92,7 +113,7 @@ type Service struct {
 	Internal    bool            `json:"-"` // triggerable but hidden from listings/events
 }
 
-type unitActionFunc func(ctx context.Context, conn *dbus.Conn, name string) error
+type unitActionFunc func(m *manager, name string) error
 
 type PermissionSystemError struct {
 	Unit string
