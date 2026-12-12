@@ -5,25 +5,23 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
 // onSignal dispatches PropertiesChanged (adapter/device) and InterfacesAdded
 // (scan discovery) signals to their handlers.
-func (b *BluetoothBackend) onSignal(sig *dbus.Signal) bool {
-	if sig == nil {
-		return true // channel closed
-	}
+func (b *BluetoothBackend) onSignal(sig *dbus.Signal) {
 	if sig.Name == DBUS_OBJ_MANAGER+".InterfacesAdded" {
 		if path, props, ok := parseInterfacesAdded(sig); ok {
 			b.handleDiscoveredDevice(path, props)
 		}
-		return false
+		return
 	}
 	changed, iface, err := filterSignal(sig)
 	if err != nil {
 		logger.Debug("[bluetooth] signal filtered out: %v", err)
-		return false
+		return
 	}
 	logger.Debug("[bluetooth] signal from %s (%s): changed properties=%v", sig.Path, iface, changedKeys(changed))
 	switch iface {
@@ -32,7 +30,6 @@ func (b *BluetoothBackend) onSignal(sig *dbus.Signal) bool {
 	case BLUETOOTH_DEVICE:
 		b.onDevicePropertiesChanged(sig.Path, changed)
 	}
-	return false
 }
 
 func (b *BluetoothBackend) onDevicePropertiesChanged(path dbus.ObjectPath, changed map[string]dbus.Variant) {
@@ -117,10 +114,6 @@ func (b *BluetoothBackend) onAdapterPoweredChanged(powered bool) {
 }
 
 func filterSignal(sig *dbus.Signal) (map[string]dbus.Variant, string, error) {
-	if sig == nil {
-		return nil, "", fmt.Errorf("channel closed")
-	}
-
 	if len(sig.Body) < 2 {
 		return nil, "", fmt.Errorf("signal from %s ignored: body too short", sig.Path)
 	}
@@ -161,7 +154,7 @@ func parseInterfacesAdded(sig *dbus.Signal) (dbus.ObjectPath, map[string]dbus.Va
 
 func extractMapBool(v map[string]dbus.Variant, value BluetoothState) (bool, bool) {
 	if extractVar, ok := v[value.String()]; ok {
-		return extractBool(extractVar)
+		return dbusx.Extract[bool](extractVar)
 	}
 	return false, false
 }

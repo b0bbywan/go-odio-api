@@ -5,28 +5,26 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
 // New creates a new Login1 backend
-func New(ctx context.Context, cfg *config.Login1Config) (*Login1Backend, error) {
+func New(ctx context.Context, cfg *config.Login1Config, buses *dbusx.Buses) (*Login1Backend, error) {
 	if cfg == nil || !cfg.Enabled {
 		return nil, nil
 	}
 
-	conn, err := dbus.ConnectSystemBus()
+	bus, err := buses.System()
 	if err != nil {
 		return nil, err
 	}
 
 	backend := &Login1Backend{
-		conn:       conn,
+		bus:        bus.Client(10 * time.Second),
 		ctx:        ctx,
-		timeout:    10 * time.Second,
 		eventsC:    make(chan events.Event, 4),
 		rebootFile: cfg.RebootRequiredFile,
 		rebootPkgs: cfg.RebootRequiredPkgs,
@@ -58,7 +56,7 @@ func (l *Login1Backend) Start() error {
 	return nil
 }
 
-// Close stops the reboot-required watcher and closes the D-Bus connection.
+// Close stops the reboot-required watcher.
 func (l *Login1Backend) Close() {
 	if l.watcher != nil {
 		if err := l.watcher.Close(); err != nil {
@@ -67,12 +65,6 @@ func (l *Login1Backend) Close() {
 	}
 	l.wg.Wait()
 	l.watcher = nil
-	if l.conn != nil {
-		if err := l.conn.Close(); err != nil {
-			logger.Error("Failed to close D-Bus connection: %v", err)
-		}
-		l.conn = nil
-	}
 }
 
 func (l *Login1Backend) Events() <-chan events.Event {

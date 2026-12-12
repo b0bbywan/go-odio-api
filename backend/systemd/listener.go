@@ -5,6 +5,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
@@ -33,9 +34,8 @@ func NewListener(backend *SystemdBackend) *Listener {
 	}
 }
 
-// Start starts listening for D-Bus signals directly via godbus
+// Start subscribes to systemd's D-Bus signals on the shared buses
 func (l *Listener) Start() error {
-	// Raw D-Bus connections for signals
 	if err := l.startScope(ScopeSystem, l.sysWatched); err != nil {
 		return err
 	}
@@ -62,31 +62,33 @@ func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
 		return nil
 	}
 
-	var conn *dbus.Conn
+	var bus *dbusx.Bus
 	var err error
 	switch scope {
 	case ScopeSystem:
-		conn, err = dbus.ConnectSystemBus()
+		bus, err = l.backend.buses.System()
 	case ScopeUser:
-		conn, err = dbus.ConnectSessionBus()
+		bus, err = l.backend.buses.Session()
 	}
 	if err != nil {
 		return err
 	}
 
-	// Subscribe to systemd signals (path filters on systemd1)
-	matchRule := "type='signal',sender='org.freedesktop.systemd1'"
-
-	if err := conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, matchRule).Err; err != nil {
-		if closeErr := conn.Close(); closeErr != nil {
-			logger.Info("Failed to close D-Bus connection: %v", closeErr)
-		}
+	sub, err := bus.Client(l.backend.config.Timeout).Subscribe(
+		func(sig *dbus.Signal) { l.handleSignal(sig, scope) },
+		// checkUnit only reads SubState, a property of the Unit interface.
+		dbusx.Match{
+			Sender:        systemdBusName,
+			PathNamespace: systemdPath,
+			Interface:     dbusx.PropertiesInterface,
+			Member:        "PropertiesChanged",
+			Arg0:          systemdUnitIface,
+		},
+	)
+	if err != nil {
 		return err
 	}
-	ch := make(chan *dbus.Signal, 10)
-	conn.Signal(ch)
-
-	go l.listen(ch, conn, scope, watched)
+	l.subs = append(l.subs, sub)
 
 	logger.Info("[systemd] %s listener started (D-Bus signal-based)", scope)
 	return nil
@@ -152,40 +154,26 @@ func (l *Listener) Watched(unitName string, scope UnitScope) bool {
 	}
 }
 
-func (l *Listener) listen(
-	ch <-chan *dbus.Signal,
-	conn *dbus.Conn,
-	scope UnitScope,
-	watched map[string]bool,
-) {
-	defer func() {
-		if err := conn.Close(); err != nil {
-			logger.Info("Failed to close D-Bus connection: %v", err)
-		}
-	}()
-
-	for {
-		select {
-		case <-l.ctx.Done():
-			return
-		case sig, ok := <-ch:
-			if !ok {
-				return
-			}
-			if unitName, ok := l.checkUnit(sig, scope); ok {
-				if svc, err := l.backend.RefreshService(l.ctx, unitName, scope); err != nil {
-					logger.Error("[systemd] failed to refresh service %s/%s: %v", scope, unitName, err)
-				} else {
-					l.backend.notifyService(*svc)
-				}
-			}
-		}
+func (l *Listener) handleSignal(sig *dbus.Signal, scope UnitScope) {
+	unitName, ok := l.checkUnit(sig, scope)
+	if !ok {
+		return
 	}
+	svc, err := l.backend.RefreshService(l.ctx, unitName, scope)
+	if err != nil {
+		logger.Error("[systemd] failed to refresh service %s/%s: %v", scope, unitName, err)
+		return
+	}
+	l.backend.notifyService(*svc)
 }
 
 // Stop stops the listener
 func (l *Listener) Stop() {
 	logger.Info("[systemd] stopping listener")
 	l.cancel()
+	for _, sub := range l.subs {
+		sub.Close()
+	}
+	l.subs = nil
 	logger.Debug("[systemd] listener stopped")
 }

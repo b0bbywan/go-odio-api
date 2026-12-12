@@ -145,52 +145,6 @@ func TestExtractBoolProp(t *testing.T) {
 	}
 }
 
-func TestExtractBool(t *testing.T) {
-	tests := []struct {
-		name       string
-		variant    dbus.Variant
-		expectedOk bool
-		expected   bool
-	}{
-		{
-			name:       "true value",
-			variant:    dbus.MakeVariant(true),
-			expectedOk: true,
-			expected:   true,
-		},
-		{
-			name:       "false value",
-			variant:    dbus.MakeVariant(false),
-			expectedOk: true,
-			expected:   false,
-		},
-		{
-			name:       "wrong type string",
-			variant:    dbus.MakeVariant("true"),
-			expectedOk: false,
-			expected:   false,
-		},
-		{
-			name:       "wrong type int",
-			variant:    dbus.MakeVariant(1),
-			expectedOk: false,
-			expected:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result, ok := extractBool(tt.variant)
-			if ok != tt.expectedOk {
-				t.Errorf("extractBool(%v) ok = %v, want %v", tt.variant, ok, tt.expectedOk)
-			}
-			if result != tt.expected {
-				t.Errorf("extractBool(%v) = %v, want %v", tt.variant, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestBluetoothStateToString(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -229,29 +183,21 @@ func TestBluetoothStateToString(t *testing.T) {
 	}
 }
 
-// onSignal tests — signal parsing paths that don't touch D-Bus
+// onSignal tests — malformed signals must be ignored without touching D-Bus
 func TestOnPropertiesChangedPaired(t *testing.T) {
 	b := &BluetoothBackend{}
 
 	tests := []struct {
-		name     string
-		signal   *dbus.Signal
-		expected bool
+		name   string
+		signal *dbus.Signal
 	}{
 		{
-			name:     "nil signal",
-			signal:   nil,
-			expected: true,
+			name:   "empty body",
+			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
 		},
 		{
-			name:     "empty body",
-			signal:   &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
-			expected: false,
-		},
-		{
-			name:     "body too short",
-			signal:   &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
-			expected: false,
+			name:   "body too short",
+			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
 		},
 		{
 			name: "body[1] wrong type",
@@ -259,7 +205,6 @@ func TestOnPropertiesChangedPaired(t *testing.T) {
 				Path: "/dev/1",
 				Body: []interface{}{"org.bluez.Device1", "not a map"},
 			},
-			expected: false,
 		},
 		{
 			name: "no Paired key",
@@ -272,7 +217,6 @@ func TestOnPropertiesChangedPaired(t *testing.T) {
 					},
 				},
 			},
-			expected: false,
 		},
 		{
 			name: "Paired wrong type",
@@ -285,7 +229,6 @@ func TestOnPropertiesChangedPaired(t *testing.T) {
 					},
 				},
 			},
-			expected: false,
 		},
 		{
 			name: "Paired false",
@@ -298,16 +241,12 @@ func TestOnPropertiesChangedPaired(t *testing.T) {
 					},
 				},
 			},
-			expected: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := b.onSignal(tt.signal)
-			if result != tt.expected {
-				t.Errorf("onSignal() = %v, want %v", result, tt.expected)
-			}
+			b.onSignal(tt.signal)
 		})
 	}
 }
@@ -317,19 +256,16 @@ func TestOnPropertiesChangedConnected(t *testing.T) {
 	b := &BluetoothBackend{}
 
 	tests := []struct {
-		name     string
-		signal   *dbus.Signal
-		expected bool
+		name   string
+		signal *dbus.Signal
 	}{
 		{
-			name:     "empty body",
-			signal:   &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
-			expected: false,
+			name:   "empty body",
+			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{}},
 		},
 		{
-			name:     "body too short",
-			signal:   &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
-			expected: false,
+			name:   "body too short",
+			signal: &dbus.Signal{Path: "/dev/1", Body: []interface{}{"org.bluez.Device1"}},
 		},
 		{
 			name: "body[1] wrong type",
@@ -337,7 +273,6 @@ func TestOnPropertiesChangedConnected(t *testing.T) {
 				Path: "/dev/1",
 				Body: []interface{}{"org.bluez.Device1", 42},
 			},
-			expected: false,
 		},
 		{
 			name: "no Connected key",
@@ -350,7 +285,6 @@ func TestOnPropertiesChangedConnected(t *testing.T) {
 					},
 				},
 			},
-			expected: false,
 		},
 		{
 			name: "Connected wrong type",
@@ -363,37 +297,13 @@ func TestOnPropertiesChangedConnected(t *testing.T) {
 					},
 				},
 			},
-			expected: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := b.onSignal(tt.signal)
-			if result != tt.expected {
-				t.Errorf("onSignal() = %v, want %v", result, tt.expected)
-			}
+			b.onSignal(tt.signal)
 		})
-	}
-}
-
-// onSignal always returns false for valid signals (never stops the listener)
-func TestOnPropertiesChangedNeverStops(t *testing.T) {
-	b := &BluetoothBackend{}
-
-	sig := &dbus.Signal{
-		Path: "/dev/1",
-		Body: []interface{}{
-			"org.bluez.Device1",
-			map[string]dbus.Variant{
-				"Connected": dbus.MakeVariant(true),
-			},
-		},
-	}
-
-	result := b.onSignal(sig)
-	if result != false {
-		t.Errorf("onSignal(connected=true) = %v, want false", result)
 	}
 }
 

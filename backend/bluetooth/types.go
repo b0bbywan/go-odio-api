@@ -6,8 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/events"
 )
@@ -50,9 +49,8 @@ func (t *managedTimer) Cancel() bool {
 }
 
 type BluetoothBackend struct {
-	conn           *dbus.Conn
+	bus            *dbusx.Client
 	ctx            context.Context
-	timeout        time.Duration
 	pairingTimeout time.Duration
 	idleTimeout    time.Duration
 	scanTimeout    time.Duration
@@ -61,7 +59,7 @@ type BluetoothBackend struct {
 	idleTimer      managedTimer
 	// Permanent (New → Close): watches adapter + device PropertiesChanged and
 	// BlueZ InterfacesAdded (scan discovery).
-	listener *DBusListener
+	listener *dbusx.Subscription
 	// discovery (active scan) state guarded by scanMu; the scan flag itself
 	// lives in BluetoothStatus.Scanning (the published source of truth)
 	scanMu    sync.Mutex
@@ -69,12 +67,6 @@ type BluetoothBackend struct {
 	// permanent cache (no expiration) for status tracking
 	statusCache *cache.Cache[BluetoothStatus]
 	events      chan events.Event
-}
-
-type dbusTimeoutError struct{}
-
-func (e *dbusTimeoutError) Error() string {
-	return "D-Bus call timeout"
 }
 
 type bluetoothUnsupportedError struct{}

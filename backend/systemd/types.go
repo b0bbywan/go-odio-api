@@ -6,16 +6,18 @@ import (
 
 	"github.com/coreos/go-systemd/v22/dbus"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 )
 
-// Listener listens for systemd changes via native D-Bus signals (godbus)
+// Listener listens for systemd changes via D-Bus signals
 type Listener struct {
 	backend      *SystemdBackend
 	ctx          context.Context
 	cancel       context.CancelFunc
+	subs         []*dbusx.Subscription
 	sysWatched   map[string]bool
 	userWatched  map[string]bool
 	supportsUTMP bool
@@ -35,13 +37,20 @@ const (
 	ScopeSystem UnitScope = "system"
 	ScopeUser   UnitScope = "user"
 	cacheKey    string    = "services"
+
+	systemdBusName   = "org.freedesktop.systemd1"
+	systemdPath      = "/org/freedesktop/systemd1"
+	systemdUnitIface = systemdBusName + ".Unit"
 )
 
 type SystemdBackend struct {
 	sysConn  *dbus.Conn
 	userConn *dbus.Conn
-	ctx      context.Context
-	config   *config.SystemdConfig // Comes from the config
+	// buses carry the listener's signal subscriptions; go-systemd keeps its
+	// own connections for the calls above.
+	buses  *dbusx.Buses
+	ctx    context.Context
+	config *config.SystemdConfig // Comes from the config
 
 	// permanent cache (no expiration)
 	cache *cache.Cache[[]Service]

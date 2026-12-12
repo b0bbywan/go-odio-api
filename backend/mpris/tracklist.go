@@ -8,6 +8,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -176,7 +177,7 @@ func (m *MPRISBackend) UpdateTrackMetadataInCache(busName, oldTrackID string, tr
 
 // UpdateCanEditTracks handles CanEditTracks arriving via PropertiesChanged.
 func (m *MPRISBackend) UpdateCanEditTracks(busName string, variant dbus.Variant) error {
-	val, ok := extract[bool](variant)
+	val, ok := dbusx.Extract[bool](variant)
 	if !ok {
 		return nil
 	}
