@@ -8,23 +8,29 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
 // New creates a new MPRIS backend
-func New(ctx context.Context, cfg *config.MPRISConfig) (*MPRISBackend, error) {
+func New(ctx context.Context, cfg *config.MPRISConfig, buses *dbusx.Buses) (*MPRISBackend, error) {
 	if cfg == nil || !cfg.Enabled {
 		return nil, nil
 	}
 
+	bus, err := buses.Session()
+	if err != nil {
+		return nil, err
+	}
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, err
 	}
 
 	return &MPRISBackend{
+		bus:     bus.Client(cfg.Timeout),
 		conn:    conn,
 		ctx:     ctx,
 		timeout: cfg.Timeout,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/events"
 )
@@ -19,6 +20,7 @@ type LoopStatus string
 
 // MPRISBackend manages connections to media players via MPRIS
 type MPRISBackend struct {
+	bus     *dbusx.Client
 	conn    *dbus.Conn
 	ctx     context.Context
 	timeout time.Duration
@@ -40,9 +42,7 @@ type MPRISBackend struct {
 // Listener listens to MPRIS changes via D-Bus signals
 type Listener struct {
 	backend *MPRISBackend
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	sub     *dbusx.Subscription
 
 	// Deduplication: last known state per player
 	lastState   map[string]PlaybackStatus

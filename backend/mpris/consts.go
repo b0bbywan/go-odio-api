@@ -17,7 +17,6 @@ const (
 
 	// D-Bus method names
 	DBUS_LIST_NAMES_METHOD   = DBUS_INTERFACE + ".ListNames"
-	DBUS_ADD_MATCH_METHOD    = DBUS_INTERFACE + ".AddMatch"
 	DBUS_PROP_GET            = DBUS_PROP_IFACE + ".Get"
 	DBUS_PROP_GET_ALL        = DBUS_PROP_IFACE + ".GetAll"
 	DBUS_PROP_SET            = DBUS_PROP_IFACE + ".Set"
