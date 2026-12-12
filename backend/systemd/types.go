@@ -38,9 +38,12 @@ const (
 	ScopeUser   UnitScope = "user"
 	cacheKey    string    = "services"
 
-	SYSTEMD_BUS_NAME   = "org.freedesktop.systemd1"
-	SYSTEMD_PATH       = "/org/freedesktop/systemd1"
-	SYSTEMD_UNIT_IFACE = SYSTEMD_BUS_NAME + ".Unit"
+	SYSTEMD_BUS_NAME      = "org.freedesktop.systemd1"
+	SYSTEMD_PATH          = "/org/freedesktop/systemd1"
+	SYSTEMD_UNIT_IFACE    = SYSTEMD_BUS_NAME + ".Unit"
+	SYSTEMD_MANAGER_IFACE = SYSTEMD_BUS_NAME + ".Manager"
+
+	SYSTEMD_METHOD_START_UNIT = SYSTEMD_MANAGER_IFACE + ".StartUnit"
 
 	SYSTEMD_UNIT_PATH_PREFIX = SYSTEMD_PATH + "/unit/"
 )
@@ -61,6 +64,19 @@ type SystemdBackend struct {
 	listener *Listener
 
 	events chan events.Event
+}
+
+// manager is the systemd Manager of one scope, reached as dest through client,
+// and the jobs it runs that a caller waits on. ctx is the backend's: shutdown
+// ends those waits whatever the unit, oneshots included.
+type manager struct {
+	ctx    context.Context
+	client *dbusx.Client
+	dest   string
+
+	jobsMu sync.Mutex
+	jobs   map[dbusx.ObjectPath]chan struct{}
+	sub    *dbusx.Subscription
 }
 
 type Service struct {
