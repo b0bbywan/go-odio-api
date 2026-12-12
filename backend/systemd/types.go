@@ -41,6 +41,8 @@ const (
 	SYSTEMD_BUS_NAME   = "org.freedesktop.systemd1"
 	SYSTEMD_PATH       = "/org/freedesktop/systemd1"
 	SYSTEMD_UNIT_IFACE = SYSTEMD_BUS_NAME + ".Unit"
+
+	SYSTEMD_UNIT_PATH_PREFIX = SYSTEMD_PATH + "/unit/"
 )
 
 type SystemdBackend struct {
