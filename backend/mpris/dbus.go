@@ -78,35 +78,6 @@ func (m *MPRISBackend) listDBusNames() ([]string, error) {
 	return names, nil
 }
 
-// addMatchRule subscribes to a D-Bus signal via a match rule
-func (m *MPRISBackend) addMatchRule(rule string) error {
-	return m.call(m.conn.BusObject(), DBUS_ADD_MATCH_METHOD, rule).Err
-}
-
-// addListenMatchRules subscribes to the necessary D-Bus signals for the listener.
-// Subscribes to PropertiesChanged (player state changes),
-// NameOwnerChanged (player appearance/disappearance) and TrackList signals.
-func (m *MPRISBackend) addListenMatchRules() error {
-	matchRule := "type='signal',interface='" + DBUS_PROP_IFACE + "',member='PropertiesChanged',arg0namespace='" + MPRIS_PREFIX + "'"
-	if err := m.addMatchRule(matchRule); err != nil {
-		return err
-	}
-
-	ownerMatchRule := "type='signal',interface='" + DBUS_INTERFACE + "',member='NameOwnerChanged',arg0namespace='" + MPRIS_PREFIX + "'"
-	if err := m.addMatchRule(ownerMatchRule); err != nil {
-		return err
-	}
-
-	// No arg0namespace here: TrackListReplaced's arg0 is `ao`, not a string.
-	// Unknown senders at this path are dropped by findPlayerByUniqueName.
-	tracklistMatchRule := "type='signal',interface='" + MPRIS_TRACKLIST_IFACE + "',path='" + MPRIS_PATH + "'"
-	if err := m.addMatchRule(tracklistMatchRule); err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func (m *MPRISBackend) getNameOwner(busName string) (string, error) {
 	var owner string
 	call := m.call(m.conn.BusObject(), DBUS_GET_NAME_OWNER, busName)
