@@ -49,9 +49,3 @@ type TracklistUnsupportedError struct {
 func (e *TracklistUnsupportedError) Error() string {
 	return "tracklist not supported: " + e.BusName
 }
-
-type dbusTimeoutError struct{}
-
-func (e *dbusTimeoutError) Error() string {
-	return "D-Bus call timeout"
-}

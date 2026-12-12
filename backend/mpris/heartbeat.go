@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
@@ -108,12 +109,12 @@ func (h *Heartbeat) updatePlayingPositions() bool {
 		hasPlaying = true
 
 		// Get current position via helper
-		variant, err := h.backend.getProperty(player.BusName, MPRIS_PLAYER_IFACE, "Position")
+		variant, err := h.backend.object(player.BusName).Get(MPRIS_PLAYER_IFACE, "Position")
 		if err != nil {
 			continue
 		}
 
-		pos, ok := extract[int64](variant)
+		pos, ok := dbusx.Extract[int64](variant)
 		if !ok || !shouldAcceptPosition(&player, pos) {
 			continue
 		}
