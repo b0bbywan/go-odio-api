@@ -338,14 +338,14 @@ func (s *SystemdBackend) listServices(
 			enabled, err := conn.GetUnitPropertyContext(ctx, unit.Name, "UnitFileState")
 			if err != nil {
 				logger.Warn("[systemd] failed to get %s UnitFileState: %v", unit.Name, err)
-			} else {
-				svc.Enabled = enabled.Value.Value().(string) == "enabled"
+			} else if state, ok := dbusx.Extract[string](enabled.Value); ok {
+				svc.Enabled = state == "enabled"
 			}
 			description, err := conn.GetUnitPropertyContext(ctx, unit.Name, "Description")
 			if err != nil {
 				logger.Warn("[systemd] failed to get %s Description: %v", unit.Name, err)
-			} else {
-				svc.Description = description.Value.Value().(string)
+			} else if desc, ok := dbusx.Extract[string](description.Value); ok {
+				svc.Description = desc
 			}
 
 			services = append(services, svc)
