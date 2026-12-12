@@ -183,7 +183,7 @@ func (p *Player) loadTracklist() {
 		}
 	}
 
-	ids, ok := tracksVariant.Value().([]dbusx.ObjectPath)
+	ids, ok := dbusx.Extract[[]dbusx.ObjectPath](tracksVariant)
 	if !ok || len(ids) == 0 {
 		return
 	}
@@ -223,7 +223,7 @@ func tracksFromIDs(ids []dbusx.ObjectPath) []Track {
 func trackFromSignalMetadata(meta map[string]dbusx.Variant) Track {
 	track := Track{Metadata: extractMetadata(meta)}
 	if v, ok := meta["mpris:trackid"]; ok {
-		if id, ok := v.Value().(dbusx.ObjectPath); ok {
+		if id, ok := dbusx.Extract[dbusx.ObjectPath](v); ok {
 			track.TrackID = string(id)
 		}
 	}
