@@ -1,6 +1,7 @@
 package dbusx
 
 import (
+	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -9,7 +10,8 @@ import (
 // Bus is one connection to a message bus, shared by every backend that talks
 // to that bus.
 type Bus struct {
-	conn *dbus.Conn
+	conn   *dbus.Conn
+	router *router
 }
 
 // Client is a backend's view of a shared Bus, carrying that backend's call
@@ -55,4 +57,28 @@ type Match struct {
 	PathNamespace dbus.ObjectPath
 	Arg0          string
 	Arg0Namespace string
+}
+
+// router is the connection's signal handler: it hands each signal to the
+// subscriptions whose Match selects it, instead of godbus' default of copying
+// every signal to every listener.
+type router struct {
+	mu   sync.RWMutex
+	subs []*Subscription
+}
+
+// Subscription delivers its signals to one handler, one at a time and in
+// arrival order.
+type Subscription struct {
+	router  *router
+	client  *Client
+	matches []Match
+	// registered are the matches added on the bus, to remove on Close.
+	registered []Match
+	handler    func(*dbus.Signal)
+
+	in        chan *dbus.Signal
+	done      chan struct{}
+	closeOnce sync.Once
+	wg        sync.WaitGroup
 }
