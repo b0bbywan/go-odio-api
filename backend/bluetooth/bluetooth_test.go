@@ -390,7 +390,7 @@ func TestManagedTimer(t *testing.T) {
 // adapterSignal builds a PropertiesChanged signal on the adapter interface.
 func adapterSignal(changed map[string]dbusx.Variant) *dbusx.Signal {
 	return &dbusx.Signal{
-		Name: DBUS_PROP_IFACE + ".PropertiesChanged",
+		Name: dbusx.DBUS_PROP_CHANGED_SIGNAL,
 		Path: BLUETOOTH_PATH,
 		Body: []interface{}{BLUETOOTH_ADAPTER, changed},
 	}
