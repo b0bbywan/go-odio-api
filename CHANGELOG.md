@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.19.1 — Dashboard Resync After A Restart
+
+_2026-11-28_
+
+- UI: the dashboard re-fetches its sections when the event stream
+  reconnects, so changes pushed while odio-api was restarting (in the
+  middle of an upgrade, for instance) are no longer lost. Open or closed
+  panels stay as they were.
+- UI: /ui/events sends its headers on connect instead of with the first
+  event, so a reconnect is seen right away: the upgrade ring is back on the
+  right step about 3s after odio-api restarts, instead of 35s.
+- UI: the upgrade ring tooltip follows the current step instead of
+  staying on the step of the last full render.
+
+## 0.19.0 — Audio Processing
+
+_2026-11-24_
+
+- PulseAudio: three opt-in features under pulseaudio.processing load
+  server modules. mono makes a mono remap sink the default output;
+  networkSink loads module-native-protocol-tcp, announced over zeroconf,
+  with an ACL limited to loopback and the private subnets of bind plus
+  extraAcl (PipeWire ignores it: acl must be false there);
+  zeroconfDiscover adds the PulseAudio servers of the LAN as tunnel sinks.
+- PulseAudio: onBoot sets each feature's state when the session starts,
+  then the last state asked for survives an audio server or odio-api
+  restart. A module of odio's unloaded by someone else turns its feature
+  off; modules loaded by anyone else are never touched.
+- API: GET /audio/processing, also processing in GET /audio, lists the
+  enabled features with their state; POST
+  /audio/processing/{feature}/enable|disable toggles one. Changes are
+  published as audio.processing.updated.
+- UI: a toggle per enabled feature under the default output, with the
+  error shown when a feature cannot be applied.
+- PulseAudio: clients and outputs are reloaded when the audio server
+  restarts, instead of keeping the previous ones.
+- UI: a section opened or closed by hand no longer flips back after a
+  click on a button inside it.
+
+## 0.18.2 — Reboot Required And Upgrade Tracking
+
+_2026-11-08_
+
+- Power: power.rebootRequiredFile points at the flag the distro raises
+  when a reboot is pending (/run/reboot-required on Debian, Ubuntu and
+  Raspberry Pi OS). GET /power and power.updated report reboot_required
+  and the packages behind it, and the dashboard's reboot button shows it.
+- Upgrade: a run started from the admin app or a shell is followed like
+  one started through the API. It no longer ends with the first of
+  several playbooks, a unit failing straight away is reported as failed,
+  and a run still going when odio-api restarts is followed to its end.
+- Systemd: without utmp, a user unit starting is now announced, not only
+  its final state.
+- Examples: share/examples/apt-upgrade/ drives the upgrade backend on
+  Debian, Ubuntu and Raspberry Pi OS.
+- Packaging: the unit restarts odio-api after 5s instead of 12s.
+
 ## 0.18.1 — Start With The Session
 
 _2026-10-18_
