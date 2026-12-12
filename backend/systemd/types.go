@@ -38,8 +38,9 @@ const (
 	ScopeUser   UnitScope = "user"
 	cacheKey    string    = "services"
 
-	systemdBusName = "org.freedesktop.systemd1"
-	systemdPath    = "/org/freedesktop/systemd1"
+	systemdBusName   = "org.freedesktop.systemd1"
+	systemdPath      = "/org/freedesktop/systemd1"
+	systemdUnitIface = systemdBusName + ".Unit"
 )
 
 type SystemdBackend struct {
