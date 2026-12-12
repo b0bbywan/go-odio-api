@@ -4,24 +4,24 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
 func TestTracksFromMetadata(t *testing.T) {
-	ids := []dbus.ObjectPath{
+	ids := []dbusx.ObjectPath{
 		"/org/mpris/MediaPlayer2/track/1",
 		"/org/mpris/MediaPlayer2/track/2",
 		"/org/mpris/MediaPlayer2/track/3",
 	}
-	metas := []map[string]dbus.Variant{
+	metas := []map[string]dbusx.Variant{
 		{
-			"xesam:title":   dbus.MakeVariant("Song One"),
-			"xesam:artist":  dbus.MakeVariant([]string{"Artist A"}),
-			"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath("/org/mpris/MediaPlayer2/track/1")),
-			"custom:key":    dbus.MakeVariant("should be whitelisted out"),
+			"xesam:title":   dbusx.MakeVariant("Song One"),
+			"xesam:artist":  dbusx.MakeVariant([]string{"Artist A"}),
+			"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath("/org/mpris/MediaPlayer2/track/1")),
+			"custom:key":    dbusx.MakeVariant("should be whitelisted out"),
 		},
 		{
-			"xesam:title": dbus.MakeVariant("Song Two"),
+			"xesam:title": dbusx.MakeVariant("Song Two"),
 		},
 	}
 
@@ -51,7 +51,7 @@ func TestTracksFromMetadata(t *testing.T) {
 }
 
 func TestTracksFromIDs(t *testing.T) {
-	ids := []dbus.ObjectPath{
+	ids := []dbusx.ObjectPath{
 		"/org/mpris/MediaPlayer2/track/1",
 		"/org/mpris/MediaPlayer2/track/2",
 	}
@@ -78,29 +78,29 @@ func TestTracksFromIDs(t *testing.T) {
 func TestTrackFromSignalMetadata(t *testing.T) {
 	tests := []struct {
 		name        string
-		meta        map[string]dbus.Variant
+		meta        map[string]dbusx.Variant
 		wantTrackID string
 		wantTitle   string
 	}{
 		{
 			name: "trackid as ObjectPath variant",
-			meta: map[string]dbus.Variant{
-				"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath("/org/mpris/MediaPlayer2/track/7")),
-				"xesam:title":   dbus.MakeVariant("Signal Song"),
+			meta: map[string]dbusx.Variant{
+				"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath("/org/mpris/MediaPlayer2/track/7")),
+				"xesam:title":   dbusx.MakeVariant("Signal Song"),
 			},
 			wantTrackID: "/org/mpris/MediaPlayer2/track/7",
 			wantTitle:   "Signal Song",
 		},
 		{
 			name: "trackid as plain string is not accepted as ID",
-			meta: map[string]dbus.Variant{
-				"mpris:trackid": dbus.MakeVariant("/org/mpris/MediaPlayer2/track/7"),
+			meta: map[string]dbusx.Variant{
+				"mpris:trackid": dbusx.MakeVariant("/org/mpris/MediaPlayer2/track/7"),
 			},
 			wantTrackID: "",
 		},
 		{
 			name:        "missing trackid",
-			meta:        map[string]dbus.Variant{"xesam:title": dbus.MakeVariant("No ID")},
+			meta:        map[string]dbusx.Variant{"xesam:title": dbusx.MakeVariant("No ID")},
 			wantTrackID: "",
 			wantTitle:   "No ID",
 		},
@@ -348,7 +348,7 @@ func TestResolveTrackRef(t *testing.T) {
 func TestUpdateCanEditTracks(t *testing.T) {
 	b := newTracklistBackend(Player{BusName: testBus, TracklistSupported: true})
 
-	if err := b.UpdateCanEditTracks(testBus, dbus.MakeVariant(true)); err != nil {
+	if err := b.UpdateCanEditTracks(testBus, dbusx.MakeVariant(true)); err != nil {
 		t.Fatalf("UpdateCanEditTracks failed: %v", err)
 	}
 	p, _ := b.GetPlayerFromCache(testBus)
@@ -357,7 +357,7 @@ func TestUpdateCanEditTracks(t *testing.T) {
 	}
 
 	// Non-bool variant is ignored
-	if err := b.UpdateCanEditTracks(testBus, dbus.MakeVariant("nope")); err != nil {
+	if err := b.UpdateCanEditTracks(testBus, dbusx.MakeVariant("nope")); err != nil {
 		t.Fatalf("UpdateCanEditTracks with non-bool failed: %v", err)
 	}
 	p, _ = b.GetPlayerFromCache(testBus)
@@ -523,16 +523,16 @@ func TestListenerTracklistSignals(t *testing.T) {
 		return &Listener{backend: b}, b
 	}
 
-	signal := func(name string, body ...interface{}) *dbus.Signal {
-		return &dbus.Signal{Sender: uniqueName, Path: MPRIS_PATH, Name: name, Body: body}
+	signal := func(name string, body ...interface{}) *dbusx.Signal {
+		return &dbusx.Signal{Sender: uniqueName, Path: MPRIS_PATH, Name: name, Body: body}
 	}
 
 	t.Run("TrackAdded prepends via NoTrack", func(t *testing.T) {
 		l, b := newListener()
-		meta := map[string]dbus.Variant{
-			"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath("/track/new")),
+		meta := map[string]dbusx.Variant{
+			"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath("/track/new")),
 		}
-		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_ADDED, meta, dbus.ObjectPath(MPRIS_NO_TRACK)))
+		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_ADDED, meta, dbusx.ObjectPath(MPRIS_NO_TRACK)))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		assertTrackIDs(t, p.Tracklist, []string{"/track/new", "/track/1", "/track/2"})
@@ -540,7 +540,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("TrackRemoved", func(t *testing.T) {
 		l, b := newListener()
-		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_REMOVED, dbus.ObjectPath("/track/1")))
+		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_REMOVED, dbusx.ObjectPath("/track/1")))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		assertTrackIDs(t, p.Tracklist, []string{"/track/2"})
@@ -548,11 +548,11 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("TrackMetadataChanged", func(t *testing.T) {
 		l, b := newListener()
-		meta := map[string]dbus.Variant{
-			"mpris:trackid": dbus.MakeVariant(dbus.ObjectPath("/track/1")),
-			"xesam:title":   dbus.MakeVariant("Fresh"),
+		meta := map[string]dbusx.Variant{
+			"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath("/track/1")),
+			"xesam:title":   dbusx.MakeVariant("Fresh"),
 		}
-		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_METADATA_CHANGED, dbus.ObjectPath("/track/1"), meta))
+		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_METADATA_CHANGED, dbusx.ObjectPath("/track/1"), meta))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		if p.Tracklist[0].Metadata["xesam:title"] != "Fresh" {
@@ -562,7 +562,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("TrackListReplaced with empty list clears", func(t *testing.T) {
 		l, b := newListener()
-		l.handleSignal(signal(MPRIS_SIGNAL_TRACKLIST_REPLACED, []dbus.ObjectPath{}, dbus.ObjectPath(MPRIS_NO_TRACK)))
+		l.handleSignal(signal(MPRIS_SIGNAL_TRACKLIST_REPLACED, []dbusx.ObjectPath{}, dbusx.ObjectPath(MPRIS_NO_TRACK)))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		assertTrackIDs(t, p.Tracklist, []string{})
@@ -570,7 +570,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("unknown sender is dropped", func(t *testing.T) {
 		l, b := newListener()
-		sig := signal(MPRIS_SIGNAL_TRACK_REMOVED, dbus.ObjectPath("/track/1"))
+		sig := signal(MPRIS_SIGNAL_TRACK_REMOVED, dbusx.ObjectPath("/track/1"))
 		sig.Sender = ":9.99"
 		l.handleSignal(sig)
 
@@ -582,7 +582,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 		l, b := newListener()
 		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_ADDED, "not-a-map"))
 		l.handleSignal(signal(MPRIS_SIGNAL_TRACK_REMOVED))
-		l.handleSignal(signal(MPRIS_SIGNAL_TRACKLIST_REPLACED, "not-ids", dbus.ObjectPath("/x")))
+		l.handleSignal(signal(MPRIS_SIGNAL_TRACKLIST_REPLACED, "not-ids", dbusx.ObjectPath("/x")))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		assertTrackIDs(t, p.Tracklist, []string{"/track/1", "/track/2"})
@@ -593,9 +593,9 @@ func TestListenerTracklistSignals(t *testing.T) {
 		// Tracks matching the cache must be skipped (dedup for players that
 		// emit both TrackListReplaced and the property change): with a nil
 		// client, going through the refresh would panic on the metadata fetch.
-		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE, map[string]dbus.Variant{
-			"CanEditTracks": dbus.MakeVariant(true),
-			"Tracks":        dbus.MakeVariant([]dbus.ObjectPath{"/track/1", "/track/2"}),
+		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE, map[string]dbusx.Variant{
+			"CanEditTracks": dbusx.MakeVariant(true),
+			"Tracks":        dbusx.MakeVariant([]dbusx.ObjectPath{"/track/1", "/track/2"}),
 		}, []string{}))
 
 		p, _ := b.GetPlayerFromCache(testBus)
@@ -607,8 +607,8 @@ func TestListenerTracklistSignals(t *testing.T) {
 
 	t.Run("PropertiesChanged with changed Tracks refreshes the list (VLC style)", func(t *testing.T) {
 		l, b := newListener()
-		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE, map[string]dbus.Variant{
-			"Tracks": dbus.MakeVariant([]dbus.ObjectPath{}),
+		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE, map[string]dbusx.Variant{
+			"Tracks": dbusx.MakeVariant([]dbusx.ObjectPath{}),
 		}, []string{}))
 
 		p, _ := b.GetPlayerFromCache(testBus)
@@ -619,7 +619,7 @@ func TestListenerTracklistSignals(t *testing.T) {
 		l, b := newListener()
 		// With a nil client, a refetch would panic — not reaching D-Bus is the assertion.
 		l.handleSignal(signal(DBUS_PROP_CHANGED_SIGNAL, MPRIS_TRACKLIST_IFACE,
-			map[string]dbus.Variant{}, []string{"CanEditTracks"}))
+			map[string]dbusx.Variant{}, []string{"CanEditTracks"}))
 
 		p, _ := b.GetPlayerFromCache(testBus)
 		assertTrackIDs(t, p.Tracklist, []string{"/track/1", "/track/2"})

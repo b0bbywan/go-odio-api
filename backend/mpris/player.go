@@ -5,8 +5,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
@@ -76,7 +74,7 @@ func (p *Player) loadFromDBus() error {
 	}
 
 	// Combine both maps
-	allProps := make(map[string]map[string]dbus.Variant)
+	allProps := make(map[string]map[string]dbusx.Variant)
 	allProps[MPRIS_INTERFACE] = propsMediaPlayer2
 	allProps[MPRIS_PLAYER_IFACE] = propsPlayer
 
@@ -185,7 +183,7 @@ func (p *Player) loadTracklist() {
 		}
 	}
 
-	ids, ok := tracksVariant.Value().([]dbus.ObjectPath)
+	ids, ok := tracksVariant.Value().([]dbusx.ObjectPath)
 	if !ok || len(ids) == 0 {
 		return
 	}
@@ -201,7 +199,7 @@ func (p *Player) loadTracklist() {
 
 // tracksFromMetadata zips ordered track IDs with their metadata.
 // TrackID always comes from ids so players omitting mpris:trackid still work.
-func tracksFromMetadata(ids []dbus.ObjectPath, metas []map[string]dbus.Variant) []Track {
+func tracksFromMetadata(ids []dbusx.ObjectPath, metas []map[string]dbusx.Variant) []Track {
 	tracks := make([]Track, len(ids))
 	for i, id := range ids {
 		tracks[i] = Track{TrackID: string(id)}
@@ -212,7 +210,7 @@ func tracksFromMetadata(ids []dbus.ObjectPath, metas []map[string]dbus.Variant) 
 	return tracks
 }
 
-func tracksFromIDs(ids []dbus.ObjectPath) []Track {
+func tracksFromIDs(ids []dbusx.ObjectPath) []Track {
 	tracks := make([]Track, len(ids))
 	for i, id := range ids {
 		tracks[i] = Track{TrackID: string(id)}
@@ -222,10 +220,10 @@ func tracksFromIDs(ids []dbus.ObjectPath) []Track {
 
 // trackFromSignalMetadata builds a Track from signal-provided metadata,
 // where the ID can only come from mpris:trackid.
-func trackFromSignalMetadata(meta map[string]dbus.Variant) Track {
+func trackFromSignalMetadata(meta map[string]dbusx.Variant) Track {
 	track := Track{Metadata: extractMetadata(meta)}
 	if v, ok := meta["mpris:trackid"]; ok {
-		if id, ok := v.Value().(dbus.ObjectPath); ok {
+		if id, ok := v.Value().(dbusx.ObjectPath); ok {
 			track.TrackID = string(id)
 		}
 	}
@@ -234,7 +232,7 @@ func trackFromSignalMetadata(meta map[string]dbus.Variant) Track {
 
 // setFromProp sets the Capabilities field whose `dbus` tag matches name;
 // no-op when no field matches or the variant does not hold a bool.
-func (c *Capabilities) setFromProp(name string, variant dbus.Variant) {
+func (c *Capabilities) setFromProp(name string, variant dbusx.Variant) {
 	val, ok := dbusx.Extract[bool](variant)
 	if !ok {
 		return
@@ -251,7 +249,7 @@ func (c *Capabilities) setFromProp(name string, variant dbus.Variant) {
 
 // loadCapabilitiesFromProps loads capabilities from already retrieved
 // properties, avoiding additional D-Bus calls.
-func (p *Player) loadCapabilitiesFromProps(props map[string]dbus.Variant) Capabilities {
+func (p *Player) loadCapabilitiesFromProps(props map[string]dbusx.Variant) Capabilities {
 	var caps Capabilities
 	for name, variant := range props {
 		caps.setFromProp(name, variant)
@@ -263,7 +261,7 @@ func (p *Player) loadCapabilitiesFromProps(props map[string]dbus.Variant) Capabi
 func extractMetadata(raw interface{}) map[string]string {
 	metadata := make(map[string]string)
 
-	m, ok := raw.(map[string]dbus.Variant)
+	m, ok := raw.(map[string]dbusx.Variant)
 	if !ok {
 		return metadata
 	}
