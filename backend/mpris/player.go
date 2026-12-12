@@ -177,13 +177,11 @@ func (p *Player) loadTracklist() {
 	}
 	p.TracklistSupported = true
 
-	if v, ok := props["CanEditTracks"]; ok {
-		if canEdit, ok := dbusx.Extract[bool](v); ok {
-			p.CanEditTracks = canEdit
-		}
+	if canEdit, ok := dbusx.Prop[bool](props, "CanEditTracks"); ok {
+		p.CanEditTracks = canEdit
 	}
 
-	ids, ok := tracksVariant.Value().([]dbusx.ObjectPath)
+	ids, ok := dbusx.Extract[[]dbusx.ObjectPath](tracksVariant)
 	if !ok || len(ids) == 0 {
 		return
 	}
@@ -222,10 +220,8 @@ func tracksFromIDs(ids []dbusx.ObjectPath) []Track {
 // where the ID can only come from mpris:trackid.
 func trackFromSignalMetadata(meta map[string]dbusx.Variant) Track {
 	track := Track{Metadata: extractMetadata(meta)}
-	if v, ok := meta["mpris:trackid"]; ok {
-		if id, ok := v.Value().(dbusx.ObjectPath); ok {
-			track.TrackID = string(id)
-		}
+	if id, ok := dbusx.Prop[dbusx.ObjectPath](meta, "mpris:trackid"); ok {
+		track.TrackID = string(id)
 	}
 	return track
 }
