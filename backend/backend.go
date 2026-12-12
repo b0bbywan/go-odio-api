@@ -5,6 +5,7 @@ import (
 
 	"github.com/b0bbywan/go-odio-api/backend/action"
 	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/backend/input"
 	"github.com/b0bbywan/go-odio-api/backend/login1"
 	"github.com/b0bbywan/go-odio-api/backend/mpris"
@@ -13,6 +14,7 @@ import (
 	"github.com/b0bbywan/go-odio-api/backend/upgrade"
 	"github.com/b0bbywan/go-odio-api/backend/zeroconf"
 	"github.com/b0bbywan/go-odio-api/config"
+	"github.com/b0bbywan/go-odio-api/logger"
 )
 
 type Backend struct {
@@ -26,6 +28,9 @@ type Backend struct {
 	Zeroconf  *zeroconf.ZeroConfBackend
 
 	broadcaster *Broadcaster
+
+	// Shared by the D-Bus backends, closed after them.
+	buses dbusx.Buses
 }
 
 func New(
@@ -46,7 +51,7 @@ func New(
 		return nil, err
 	}
 
-	if b.Login1, err = login1.New(ctx, login1cfg); err != nil {
+	if b.Login1, err = login1.New(ctx, login1cfg, &b.buses); err != nil {
 		return nil, err
 	}
 
@@ -174,5 +179,8 @@ func (b *Backend) Close() {
 	}
 	if b.Zeroconf != nil {
 		b.Zeroconf.Close()
+	}
+	if err := b.buses.Close(); err != nil {
+		logger.Warn("[backend] failed to close D-Bus connections: %v", err)
 	}
 }
