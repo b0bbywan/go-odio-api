@@ -82,3 +82,11 @@ type Subscription struct {
 	closeOnce sync.Once
 	wg        sync.WaitGroup
 }
+
+// Buses holds the process' connection to each message bus. A bus is only
+// connected to once a backend asks for it. The zero value is ready to use.
+type Buses struct {
+	mu      sync.Mutex
+	system  *Bus
+	session *Bus
+}
