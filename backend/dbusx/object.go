@@ -11,6 +11,8 @@ const (
 	DBUS_INTERFACE = "org.freedesktop.DBus"
 
 	DBUS_PROP_IFACE = DBUS_INTERFACE + ".Properties"
+
+	DBUS_INTROSPECTABLE = DBUS_INTERFACE + ".Introspectable"
 )
 
 func (o Object) Call(method string, args ...any) error {
