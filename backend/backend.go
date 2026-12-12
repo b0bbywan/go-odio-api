@@ -55,7 +55,7 @@ func New(
 		return nil, err
 	}
 
-	if b.MPRIS, err = mpris.New(ctx, mpriscfg); err != nil {
+	if b.MPRIS, err = mpris.New(ctx, mpriscfg, &b.buses); err != nil {
 		return nil, err
 	}
 

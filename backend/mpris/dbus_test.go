@@ -10,6 +10,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
@@ -64,7 +65,9 @@ func exportSilentPlayer(t *testing.T) string {
 
 func startBackend(t *testing.T, timeout time.Duration) *MPRISBackend {
 	t.Helper()
-	b, err := New(context.Background(), &config.MPRISConfig{Enabled: true, Timeout: timeout})
+	buses := &dbusx.Buses{}
+	t.Cleanup(func() { _ = buses.Close() })
+	b, err := New(context.Background(), &config.MPRISConfig{Enabled: true, Timeout: timeout}, buses)
 	if err != nil {
 		t.Skipf("no session bus: %v", err)
 	}
