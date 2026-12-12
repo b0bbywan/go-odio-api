@@ -428,14 +428,6 @@ func TestValidationError(t *testing.T) {
 	}
 }
 
-func TestDBusTimeoutError(t *testing.T) {
-	err := &dbusTimeoutError{}
-	expected := "D-Bus call timeout"
-	if err.Error() != expected {
-		t.Errorf("dbusTimeoutError.Error() = %q, want %q", err.Error(), expected)
-	}
-}
-
 // validateBusName tests
 
 func TestValidateBusName(t *testing.T) {
@@ -512,77 +504,6 @@ func TestValidateBusName(t *testing.T) {
 						t.Errorf("validateBusName(%q) error reason = %q, want %q", tt.busName, invErr.Reason, tt.errMsg)
 					}
 				}
-			}
-		})
-	}
-}
-
-// D-Bus extractor tests
-
-func TestExtract(t *testing.T) {
-	check := func(t *testing.T, name string, got, want any, ok, wantOk bool) {
-		t.Helper()
-		if ok != wantOk {
-			t.Errorf("%s ok = %v, want %v", name, ok, wantOk)
-		}
-		if got != want {
-			t.Errorf("%s value = %v, want %v", name, got, want)
-		}
-	}
-
-	t.Run("matching types", func(t *testing.T) {
-		v, ok := extract[string](dbus.MakeVariant("test string"))
-		check(t, "extract[string]", v, "test string", ok, true)
-		i, ok := extract[int64](dbus.MakeVariant(int64(-999)))
-		check(t, "extract[int64]", i, int64(-999), ok, true)
-		f, ok := extract[float64](dbus.MakeVariant(0.75))
-		check(t, "extract[float64]", f, 0.75, ok, true)
-		b, ok := extract[bool](dbus.MakeVariant(true))
-		check(t, "extract[bool]", b, true, ok, true)
-	})
-
-	t.Run("mismatched types yield zero value", func(t *testing.T) {
-		v, ok := extract[string](dbus.MakeVariant(123))
-		check(t, "extract[string]", v, "", ok, false)
-		i, ok := extract[int64](dbus.MakeVariant("123"))
-		check(t, "extract[int64]", i, int64(0), ok, false)
-		f, ok := extract[float64](dbus.MakeVariant(int64(123)))
-		check(t, "extract[float64]", f, 0.0, ok, false)
-		b, ok := extract[bool](dbus.MakeVariant("true"))
-		check(t, "extract[bool]", b, false, ok, false)
-	})
-}
-
-func TestExtractMetadataMap(t *testing.T) {
-	tests := []struct {
-		name    string
-		variant dbus.Variant
-		wantOk  bool
-	}{
-		{
-			name: "valid metadata map",
-			variant: dbus.MakeVariant(map[string]dbus.Variant{
-				"xesam:title": dbus.MakeVariant("Test Song"),
-			}),
-			wantOk: true,
-		},
-		{
-			name:    "empty map",
-			variant: dbus.MakeVariant(map[string]dbus.Variant{}),
-			wantOk:  true,
-		},
-		{
-			name:    "not a map",
-			variant: dbus.MakeVariant("invalid"),
-			wantOk:  false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, ok := extract[map[string]dbus.Variant](tt.variant)
-			if ok != tt.wantOk {
-				t.Errorf("extract[map[string]dbus.Variant]() ok = %v, want %v", ok, tt.wantOk)
 			}
 		})
 	}

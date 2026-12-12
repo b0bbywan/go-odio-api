@@ -1,12 +1,11 @@
 package mpris
 
 import (
-	"context"
-	"errors"
 	"strings"
-	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 )
 
 // validateBusName validates that a busName is MPRIS-compliant
@@ -24,104 +23,24 @@ func validateBusName(busName string) error {
 	return nil
 }
 
-// call issues a method call bounded by timeout. The deadline must be on the
-// call itself: obj.Call blocks until a reply, and some players (Kodi) never
-// reply to interfaces they don't implement, which used to freeze the caller
-// until the player left the bus.
-func call(obj dbus.BusObject, timeout time.Duration, method string, args ...interface{}) *dbus.Call {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	c := obj.CallWithContext(ctx, method, 0, args...)
-	if errors.Is(c.Err, context.DeadlineExceeded) {
-		c.Err = &dbusTimeoutError{}
-	}
-	return c
-}
-
-func (m *MPRISBackend) call(obj dbus.BusObject, method string, args ...interface{}) *dbus.Call {
-	return call(obj, m.timeout, method, args...)
+func (m *MPRISBackend) object(busName string) dbusx.Object {
+	return m.bus.Object(busName, MPRIS_PATH)
 }
 
 func (m *MPRISBackend) callMethod(busName, method string, args ...interface{}) error {
-	obj := m.conn.Object(busName, MPRIS_PATH)
-	return m.call(obj, method, args...).Err
+	return m.object(busName).Call(method, args...).Err
 }
 
 func (m *MPRISBackend) setProperty(busName, property string, value interface{}) error {
-	obj := m.conn.Object(busName, MPRIS_PATH)
-	return m.call(obj, DBUS_PROP_SET, MPRIS_PLAYER_IFACE, property, dbus.MakeVariant(value)).Err
+	return m.object(busName).Set(MPRIS_PLAYER_IFACE, property, value)
 }
 
 func (m *MPRISBackend) getProperty(busName, iface, prop string) (dbus.Variant, error) {
-	obj := m.conn.Object(busName, MPRIS_PATH)
-	var v dbus.Variant
-	call := m.call(obj, DBUS_PROP_GET, iface, prop)
-	if call.Err != nil {
-		return dbus.Variant{}, call.Err
-	}
-	if err := call.Store(&v); err != nil {
-		return dbus.Variant{}, err
-	}
-	return v, nil
-}
-
-// listDBusNames retrieves the list of all bus names on D-Bus
-func (m *MPRISBackend) listDBusNames() ([]string, error) {
-	var names []string
-	call := m.call(m.conn.BusObject(), DBUS_LIST_NAMES_METHOD)
-	if call.Err != nil {
-		return nil, call.Err
-	}
-	if err := call.Store(&names); err != nil {
-		return nil, err
-	}
-	return names, nil
-}
-
-func (m *MPRISBackend) getNameOwner(busName string) (string, error) {
-	var owner string
-	call := m.call(m.conn.BusObject(), DBUS_GET_NAME_OWNER, busName)
-	if call.Err != nil {
-		return "", call.Err
-	}
-	if err := call.Store(&owner); err != nil {
-		return "", err
-	}
-	return owner, nil
-}
-
-// arg extracts sig.Body[i] as T, false if absent or mistyped.
-func arg[T any](sig *dbus.Signal, i int) (T, bool) {
-	if i >= len(sig.Body) {
-		var zero T
-		return zero, false
-	}
-	v, ok := sig.Body[i].(T)
-	return v, ok
-}
-
-// extract returns the variant's value as T, false if it holds another type.
-// Lets signal handlers read values without additional D-Bus calls.
-func extract[T any](v dbus.Variant) (T, bool) {
-	val, ok := v.Value().(T)
-	return val, ok
+	return m.object(busName).Get(iface, prop)
 }
 
 func (p *Player) call(method string, args ...interface{}) *dbus.Call {
-	return call(p.conn.Object(p.BusName, MPRIS_PATH), p.timeout, method, args...)
-}
-
-// getAllProperties retrieves all properties of a D-Bus interface in a single call
-func (p *Player) getAllProperties(iface string) (map[string]dbus.Variant, error) {
-	var props map[string]dbus.Variant
-
-	call := p.call(DBUS_PROP_GET_ALL, iface)
-	if call.Err != nil {
-		return nil, call.Err
-	}
-
-	err := call.Store(&props)
-	return props, err
+	return p.backend.object(p.BusName).Call(method, args...)
 }
 
 // getTracksMetadata retrieves metadata for the given track IDs in a single call.
