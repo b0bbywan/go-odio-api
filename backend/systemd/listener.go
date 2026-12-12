@@ -105,19 +105,11 @@ func (l *Listener) checkUnit(sig *dbusx.Signal, scope UnitScope) (string, bool) 
 	}
 
 	// Extract SubState from changed properties (PropertiesChanged signals)
-	if len(sig.Body) < 2 {
-		return unitName, false
-	}
-	changed, ok := sig.Body[1].(map[string]dbusx.Variant)
+	changed, ok := dbusx.Arg[map[string]dbusx.Variant](sig, 1)
 	if !ok {
 		return unitName, false
 	}
-
-	subStateVar, hasSubState := changed["SubState"]
-	if !hasSubState {
-		return unitName, false
-	}
-	subState, ok := subStateVar.Value().(string)
+	subState, ok := dbusx.Prop[string](changed, "SubState")
 	if !ok {
 		return unitName, false
 	}
