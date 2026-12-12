@@ -6,6 +6,7 @@ import (
 
 	"github.com/coreos/go-systemd/v22/dbus"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/cache"
 	"github.com/b0bbywan/go-odio-api/config"
 	"github.com/b0bbywan/go-odio-api/events"
@@ -13,7 +14,7 @@ import (
 )
 
 // New now takes the services list from the config
-func New(ctx context.Context, config *config.SystemdConfig) (*SystemdBackend, error) {
+func New(ctx context.Context, config *config.SystemdConfig, buses *dbusx.Buses) (*SystemdBackend, error) {
 	if config == nil || !config.Enabled {
 		return nil, nil
 	}
@@ -42,6 +43,7 @@ func New(ctx context.Context, config *config.SystemdConfig) (*SystemdBackend, er
 	return &SystemdBackend{
 		sysConn:  sysC,
 		userConn: userC,
+		buses:    buses,
 		ctx:      ctx,
 		config:   config,
 		cache:    cache.New[[]Service](0), // TTL=0 = no expiration
