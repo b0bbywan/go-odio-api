@@ -1182,6 +1182,29 @@ func TestDashboardTemplate_Power(t *testing.T) {
 	}
 }
 
+// A section whose fetch failed (nil data, e.g. /audio while PulseAudio is still
+// starting) must not cut the rest of the page off.
+func TestDashboardTemplate_FailedFetch(t *testing.T) {
+	tmpl := LoadTemplates()
+	all := Backends{Bluetooth: true, MPRIS: true, PulseAudio: true, Systemd: true}
+	for name, view := range map[string]DashboardView{
+		"audio":     {ServerInfo: &ServerInfo{Backends: all}, Bluetooth: &BluetoothView{}},
+		"bluetooth": {ServerInfo: &ServerInfo{Backends: all}, Audio: &AudioView{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := tmpl.ExecuteTemplate(&buf, "dashboard", view); err != nil {
+				t.Fatalf("ExecuteTemplate: %v", err)
+			}
+			for _, want := range []string{`id="section-bluetooth"`, `id="section-audio"`, `id="section-mpris"`, `id="section-systemd"`, "<footer"} {
+				if !strings.Contains(buf.String(), want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+		})
+	}
+}
+
 // The panel lives outside the SSE-swapped sections: a service update re-renders
 // section-systemd, and an iframe inside it would reload on every one.
 func TestServicePanelOutsideSSESections(t *testing.T) {
