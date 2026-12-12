@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	sysdbus "github.com/coreos/go-systemd/v22/dbus"
@@ -13,13 +14,31 @@ import (
 // Ex: /org/freedesktop/systemd1/unit/spotifyd_2eservice -> spotifyd.service
 func unitNameFromPath(path dbusx.ObjectPath) string {
 	s := string(path)
-	const prefix = "/org/freedesktop/systemd1/unit/"
-	if !strings.HasPrefix(s, prefix) {
+	if !strings.HasPrefix(s, SYSTEMD_UNIT_PATH_PREFIX) {
 		return ""
 	}
-	encoded := s[len(prefix):]
+	encoded := s[len(SYSTEMD_UNIT_PATH_PREFIX):]
 	// Decode escaped characters (ex: _2e -> .)
 	return decodeUnitName(encoded)
+}
+
+// unitPath is the D-Bus object path of a unit, the inverse of unitNameFromPath:
+// systemd escapes every byte but letters, and digits past the first, as _xx.
+func unitPath(name string) dbusx.ObjectPath {
+	var b strings.Builder
+	b.WriteString(SYSTEMD_UNIT_PATH_PREFIX)
+	if name == "" {
+		b.WriteByte('_')
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (i > 0 && c >= '0' && c <= '9') {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, "_%02x", c)
+	}
+	return dbusx.ObjectPath(b.String())
 }
 
 // decodeUnitName decodes the unit name escaped by systemd
