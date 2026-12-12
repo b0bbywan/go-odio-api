@@ -5,6 +5,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
@@ -153,7 +154,7 @@ func parseInterfacesAdded(sig *dbus.Signal) (dbus.ObjectPath, map[string]dbus.Va
 
 func extractMapBool(v map[string]dbus.Variant, value BluetoothState) (bool, bool) {
 	if extractVar, ok := v[value.String()]; ok {
-		return extractBool(extractVar)
+		return dbusx.Extract[bool](extractVar)
 	}
 	return false, false
 }

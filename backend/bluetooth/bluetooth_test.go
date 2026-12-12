@@ -145,52 +145,6 @@ func TestExtractBoolProp(t *testing.T) {
 	}
 }
 
-func TestExtractBool(t *testing.T) {
-	tests := []struct {
-		name       string
-		variant    dbus.Variant
-		expectedOk bool
-		expected   bool
-	}{
-		{
-			name:       "true value",
-			variant:    dbus.MakeVariant(true),
-			expectedOk: true,
-			expected:   true,
-		},
-		{
-			name:       "false value",
-			variant:    dbus.MakeVariant(false),
-			expectedOk: true,
-			expected:   false,
-		},
-		{
-			name:       "wrong type string",
-			variant:    dbus.MakeVariant("true"),
-			expectedOk: false,
-			expected:   false,
-		},
-		{
-			name:       "wrong type int",
-			variant:    dbus.MakeVariant(1),
-			expectedOk: false,
-			expected:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result, ok := extractBool(tt.variant)
-			if ok != tt.expectedOk {
-				t.Errorf("extractBool(%v) ok = %v, want %v", tt.variant, ok, tt.expectedOk)
-			}
-			if result != tt.expected {
-				t.Errorf("extractBool(%v) = %v, want %v", tt.variant, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestBluetoothStateToString(t *testing.T) {
 	tests := []struct {
 		name     string
