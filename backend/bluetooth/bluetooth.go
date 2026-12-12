@@ -24,16 +24,9 @@ func New(ctx context.Context, cfg *config.BluetoothConfig, buses *dbusx.Buses) (
 	if err != nil {
 		return nil, err
 	}
-	conn, err := dbus.ConnectSystemBus()
-	if err != nil {
-		return nil, err
-	}
-
 	backend := BluetoothBackend{
 		bus:            bus.Client(cfg.Timeout),
-		conn:           conn,
 		ctx:            ctx,
-		timeout:        cfg.Timeout,
 		pairingTimeout: cfg.PairingTimeout,
 		idleTimeout:    cfg.IdleTimeout,
 		scanTimeout:    cfg.ScanTimeout,
@@ -310,13 +303,6 @@ func (b *BluetoothBackend) Close() {
 		logger.Warn("[bluetooth] Failed power off adapter at shutdown: %v", err)
 	}
 	b.stopListener()
-
-	if b.conn != nil {
-		if err := b.conn.Close(); err != nil {
-			logger.Warn("[bluetooth] Failed to close D-Bus connection: %v", err)
-		}
-		b.conn = nil
-	}
 }
 
 func (b *BluetoothBackend) GetStatus() BluetoothStatus {
@@ -350,7 +336,7 @@ func (b *BluetoothBackend) Events() <-chan events.Event {
 
 // refreshDevices rebuilds the device list from BlueZ. Skipped when powered off.
 func (b *BluetoothBackend) refreshDevices() {
-	if b.conn == nil {
+	if b.bus == nil {
 		return
 	}
 	if !b.GetStatus().Powered {

@@ -7,8 +7,6 @@ const (
 
 	DBUS_INTERFACE      = "org.freedesktop.DBus"
 	DBUS_PROP_IFACE     = DBUS_INTERFACE + ".Properties"
-	DBUS_PROP_SET       = DBUS_PROP_IFACE + ".Set"
-	DBUS_PROP_GET       = DBUS_PROP_IFACE + ".Get"
 	DBUS_INTROSPECTABLE = DBUS_INTERFACE + ".Introspectable"
 	DBUS_OBJ_MANAGER    = DBUS_INTERFACE + ".ObjectManager"
 	MANAGED_OBJECTS     = DBUS_OBJ_MANAGER + ".GetManagedObjects"
