@@ -18,25 +18,22 @@ func (l *Listener) StartFSNotifier() error {
 		return nil
 	}
 
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return err
-	}
-
 	// Use the XDG_RUNTIME_DIR directory from the config
 	unitsDir := filepath.Join(l.backend.config.XDGRuntimeDir, "systemd/units")
 
 	// Verify that the directory exists
 	if _, err := os.Stat(unitsDir); os.IsNotExist(err) {
-		if closeErr := watcher.Close(); closeErr != nil {
-			logger.Info("[systemd] Failed to close watcher: %v", closeErr)
-		}
 		return fmt.Errorf("units directory does not exist: %s", unitsDir)
+	}
+
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
 	}
 
 	if err := watcher.Add(unitsDir); err != nil {
 		if closeErr := watcher.Close(); closeErr != nil {
-			logger.Info("[systemd] Failed to close watcher: %v", closeErr)
+			logger.Warn("[systemd] Failed to close watcher: %v", closeErr)
 		}
 		return err
 	}
