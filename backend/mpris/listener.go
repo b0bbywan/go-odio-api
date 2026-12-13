@@ -64,7 +64,7 @@ func (l *Listener) handlePropertiesChanged(sig *dbusx.Signal) {
 	// Find the corresponding MPRIS player
 	busName := l.backend.findPlayerByUniqueName(sig.Sender)
 	if busName == "" {
-		// Signal from unknown player, ignore
+		l.backend.loadPending(sig.Sender)
 		return
 	}
 
@@ -162,11 +162,13 @@ func (l *Listener) handleNameOwnerChanged(sig *dbusx.Signal) {
 		// New player appeared
 		logger.Info("[mpris] new player detected: %s", busName)
 		if _, err := l.backend.ReloadPlayerFromDBus(busName); err != nil {
-			logger.Error("[mpris] failed to add new player %s: %v", busName, err)
+			logger.Warn("[mpris] failed to add new player %s, waiting for its first signal: %v", busName, err)
+			l.backend.deferPlayer(busName, newOwner)
 		}
 	} else if oldOwner != "" && newOwner == "" {
 		// Player disappeared
 		logger.Info("[mpris] player removed: %s", busName)
+		l.backend.forgetPending(oldOwner)
 		if err := l.backend.RemovePlayer(busName); err != nil {
 			logger.Error("[mpris] failed to remove player %s: %v", busName, err)
 		}
@@ -179,6 +181,7 @@ func (l *Listener) handleNameOwnerChanged(sig *dbusx.Signal) {
 func (l *Listener) resolveSender(sig *dbusx.Signal) string {
 	busName := l.backend.findPlayerByUniqueName(sig.Sender)
 	if busName == "" {
+		l.backend.loadPending(sig.Sender)
 		logger.Debug("[mpris] dropping %s from unknown sender %s", sig.Name, sig.Sender)
 	}
 	return busName

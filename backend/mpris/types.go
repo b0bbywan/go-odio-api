@@ -26,6 +26,11 @@ type MPRISBackend struct {
 	players   cache.Value[[]Player]
 	playersMu sync.Mutex
 
+	// Players whose load failed, by unique name: some take their name before
+	// exporting their object, so they are loaded on their first signal.
+	pending   map[string]string
+	pendingMu sync.Mutex
+
 	// listener for MPRIS changes
 	listener *Listener
 
