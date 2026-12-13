@@ -115,3 +115,23 @@ func TestParseInterfacesAdded(t *testing.T) {
 		}
 	})
 }
+
+func TestOnAdapter(t *testing.T) {
+	tests := []struct {
+		name  string
+		props map[string]dbusx.Variant
+		want  bool
+	}{
+		{"no adapter named", map[string]dbusx.Variant{}, true},
+		{"our adapter", map[string]dbusx.Variant{BT_PROP_ADAPTER: dbusx.MakeVariant(dbusx.ObjectPath(BLUETOOTH_PATH))}, true},
+		{"another adapter", map[string]dbusx.Variant{BT_PROP_ADAPTER: dbusx.MakeVariant(dbusx.ObjectPath("/org/bluez/hci1"))}, false},
+		{"malformed adapter", map[string]dbusx.Variant{BT_PROP_ADAPTER: dbusx.MakeVariant(BLUETOOTH_PATH)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := onAdapter(tt.props); got != tt.want {
+				t.Errorf("onAdapter = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
