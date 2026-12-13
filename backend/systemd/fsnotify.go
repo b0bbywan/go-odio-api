@@ -14,7 +14,7 @@ import (
 
 // StartFSNotifier starts listening for systemd events via fsnotify
 func (l *Listener) StartFSNotifier() error {
-	if len(l.userWatched) == 0 {
+	if len(l.backend.config.UserServices) == 0 {
 		return nil
 	}
 
@@ -101,7 +101,7 @@ func (l *Listener) dispatchFSNotify(event fsnotify.Event) {
 	serviceName := basename[11:]
 
 	// Filter only monitored services
-	if !l.userWatched[serviceName] {
+	if !l.backend.isConfigured(serviceName, ScopeUser) {
 		return
 	}
 
@@ -224,16 +224,16 @@ func (l *Listener) trackTransitional(services []Service) {
 	if l.supportsUTMP {
 		return // D-Bus signals report the end of the transition
 	}
-	for _, name := range transitionalUnits(services, l.userWatched) {
+	for _, name := range transitionalUnits(services) {
 		l.track(name)
 	}
 }
 
-// transitionalUnits lists the watched user units not yet in a stable state.
-func transitionalUnits(services []Service, watched map[string]bool) []string {
+// transitionalUnits lists the user units not yet in a stable state.
+func transitionalUnits(services []Service) []string {
 	var names []string
 	for _, svc := range services {
-		if svc.Scope == ScopeUser && watched[svc.Name] && !isStableState(svc.ActiveState) {
+		if svc.Scope == ScopeUser && !isStableState(svc.ActiveState) {
 			names = append(names, svc.Name)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/b0bbywan/go-odio-api/cache"
+	"github.com/b0bbywan/go-odio-api/config"
 )
 
 func TestGetService(t *testing.T) {
@@ -257,14 +258,16 @@ func TestInvalidateCache(t *testing.T) {
 	}
 }
 
-func TestListenerWatched(t *testing.T) {
-	listener := &Listener{
-		sysWatched: map[string]bool{
-			"system-service.service": true,
-			"another.service":        true,
-		},
-		userWatched: map[string]bool{
-			"user-service.service": true,
+func TestIsConfigured(t *testing.T) {
+	backend := &SystemdBackend{
+		config: &config.SystemdConfig{
+			SystemServices: []config.SystemdService{
+				{Name: "system-service.service"},
+				{Name: "another.service"},
+			},
+			UserServices: []config.SystemdService{
+				{Name: "user-service.service"},
+			},
 		},
 	}
 
@@ -308,9 +311,9 @@ func TestListenerWatched(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := listener.Watched(tt.unitName, tt.scope)
+			result := backend.isConfigured(tt.unitName, tt.scope)
 			if result != tt.expected {
-				t.Errorf("Watched(%q, %q) = %v, want %v", tt.unitName, tt.scope, result, tt.expected)
+				t.Errorf("isConfigured(%q, %q) = %v, want %v", tt.unitName, tt.scope, result, tt.expected)
 			}
 		})
 	}
@@ -336,11 +339,8 @@ func TestPermissionUserError(t *testing.T) {
 
 func TestCanExecute_SystemScope(t *testing.T) {
 	backend := &SystemdBackend{
-		listener: &Listener{
-			sysWatched: map[string]bool{
-				"watched.service": true,
-			},
-			userWatched: map[string]bool{},
+		config: &config.SystemdConfig{
+			SystemServices: []config.SystemdService{{Name: "watched.service"}},
 		},
 	}
 
@@ -399,11 +399,10 @@ func TestCanExecute_SystemScope(t *testing.T) {
 
 func TestCanExecute_UserScope(t *testing.T) {
 	backend := &SystemdBackend{
-		listener: &Listener{
-			sysWatched: map[string]bool{},
-			userWatched: map[string]bool{
-				"managed.service":                    true,
-				`pw-vol@Sendspin:\x2b10\x25.service`: true,
+		config: &config.SystemdConfig{
+			UserServices: []config.SystemdService{
+				{Name: "managed.service"},
+				{Name: `pw-vol@Sendspin:\x2b10\x25.service`},
 			},
 		},
 	}
@@ -469,11 +468,8 @@ func TestCanExecute_UserScope(t *testing.T) {
 func TestCanExecute_WhitelistEnforcement(t *testing.T) {
 	// Test that ONLY explicitly whitelisted user units can be executed
 	backend := &SystemdBackend{
-		listener: &Listener{
-			sysWatched: map[string]bool{},
-			userWatched: map[string]bool{
-				"allowed.service": true,
-			},
+		config: &config.SystemdConfig{
+			UserServices: []config.SystemdService{{Name: "allowed.service"}},
 		},
 	}
 

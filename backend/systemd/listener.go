@@ -10,23 +10,10 @@ import (
 func NewListener(backend *SystemdBackend) *Listener {
 	ctx, cancel := context.WithCancel(backend.ctx)
 
-	// Map for fast filtering
-	sysWatched := make(map[string]bool, len(backend.config.SystemServices))
-	for _, svc := range backend.config.SystemServices {
-		sysWatched[svc.Name] = true
-	}
-
-	userWatched := make(map[string]bool, len(backend.config.UserServices))
-	for _, svc := range backend.config.UserServices {
-		userWatched[svc.Name] = true
-	}
-
 	return &Listener{
 		backend:      backend,
 		ctx:          ctx,
 		cancel:       cancel,
-		sysWatched:   sysWatched,
-		userWatched:  userWatched,
 		supportsUTMP: backend.config.SupportsUTMP,
 		lastState:    make(map[string]string),
 	}
@@ -34,7 +21,7 @@ func NewListener(backend *SystemdBackend) *Listener {
 
 // Start subscribes to systemd's D-Bus signals on the shared buses
 func (l *Listener) Start() error {
-	if err := l.startScope(ScopeSystem, l.sysWatched); err != nil {
+	if err := l.startScope(ScopeSystem); err != nil {
 		return err
 	}
 
@@ -45,7 +32,7 @@ func (l *Listener) Start() error {
 			return err
 		}
 	} else {
-		if err := l.startScope(ScopeUser, l.userWatched); err != nil {
+		if err := l.startScope(ScopeUser); err != nil {
 			l.Stop()
 			return err
 		}
@@ -54,8 +41,8 @@ func (l *Listener) Start() error {
 	return nil
 }
 
-func (l *Listener) startScope(scope UnitScope, watched map[string]bool) error {
-	if len(watched) == 0 {
+func (l *Listener) startScope(scope UnitScope) error {
+	if len(l.backend.servicesFor(scope)) == 0 {
 		logger.Debug("[systemd] no units configured for %s scope, skipping listener", scope)
 		return nil
 	}
@@ -88,7 +75,7 @@ func (l *Listener) checkUnit(sig *dbusx.Signal, scope UnitScope) (string, bool) 
 	}
 
 	// Filter: only monitored services
-	if !l.Watched(unitName, scope) {
+	if !l.backend.isConfigured(unitName, scope) {
 		return unitName, false
 	}
 
@@ -119,17 +106,6 @@ func (l *Listener) checkUnit(sig *dbusx.Signal, scope UnitScope) (string, bool) 
 
 	logger.Debug("[systemd] unit changed: %s/%s -> %s", scope, unitName, subState)
 	return unitName, true
-}
-
-func (l *Listener) Watched(unitName string, scope UnitScope) bool {
-	switch scope {
-	case ScopeSystem:
-		return l.sysWatched[unitName]
-	case ScopeUser:
-		return l.userWatched[unitName]
-	default:
-		return false
-	}
 }
 
 func (l *Listener) handleSignal(sig *dbusx.Signal, scope UnitScope) {

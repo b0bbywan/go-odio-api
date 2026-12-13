@@ -209,7 +209,7 @@ func TestStartServiceSendsTheEscapedName(t *testing.T) {
 	fake := &fakeManager{job: job, removed: job, started: make(chan string, 1)}
 	s := &SystemdBackend{
 		userManager: exportManager(t, ctx, fake),
-		listener:    &Listener{userWatched: map[string]bool{unit: true}},
+		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: unit}}},
 	}
 
 	if err := s.StartService(unit, ScopeUser); err != nil {
