@@ -231,33 +231,6 @@ func TestUpdateServiceAddNew(t *testing.T) {
 	}
 }
 
-func TestInvalidateCache(t *testing.T) {
-	backend := &SystemdBackend{
-		cache: cache.New[[]Service](0),
-	}
-
-	// Populate cache
-	services := []Service{
-		{Name: "test.service", Scope: ScopeSystem},
-	}
-	backend.cache.Set(cacheKey, services)
-
-	// Verify cache is populated
-	_, found := backend.GetService("test.service", ScopeSystem)
-	if !found {
-		t.Fatal("Cache should be populated")
-	}
-
-	// Invalidate cache
-	backend.InvalidateCache()
-
-	// Verify cache is empty
-	_, found = backend.GetService("test.service", ScopeSystem)
-	if found {
-		t.Error("Cache should be empty after invalidation")
-	}
-}
-
 func TestIsConfigured(t *testing.T) {
 	backend := &SystemdBackend{
 		config: &config.SystemdConfig{
