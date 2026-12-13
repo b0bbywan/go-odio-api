@@ -34,7 +34,7 @@ func New(ctx context.Context, config *config.SystemdConfig, buses *dbusx.Buses) 
 
 // AddInternalUserUnits registers extra user units as internal: triggerable and
 // state-tracked, but hidden from /services and service.updated events. Must be
-// called before Start, since the listener snapshots the unit list then.
+// called before Start, which connects and lists the configured units.
 func (s *SystemdBackend) AddInternalUserUnits(names ...string) {
 next:
 	for _, name := range names {
@@ -140,7 +140,7 @@ func (b *SystemdBackend) canExecute(name string, scope UnitScope) error {
 	case ScopeSystem:
 		return &PermissionSystemError{Unit: name}
 	case ScopeUser:
-		if !b.listener.userWatched[name] {
+		if !b.isConfigured(name, ScopeUser) {
 			return &PermissionUserError{Unit: name}
 		}
 	}
@@ -290,6 +290,11 @@ func (s *SystemdBackend) configured(name string, scope UnitScope) config.Systemd
 		}
 	}
 	return config.SystemdService{}
+}
+
+// isConfigured reports whether name is a configured unit of scope.
+func (s *SystemdBackend) isConfigured(name string, scope UnitScope) bool {
+	return s.configured(name, scope).Name != ""
 }
 
 // IsInternal reports whether the unit is registered as internal.
