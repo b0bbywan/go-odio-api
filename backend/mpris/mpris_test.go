@@ -2,6 +2,7 @@ package mpris
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -68,6 +69,32 @@ func TestConcurrentReadersWriters(t *testing.T) {
 	wg.Wait()
 	close(b.events)
 	<-drained
+}
+
+func TestUpdatePlayerPropertiesKeepsTheLoadedMetadataKeys(t *testing.T) {
+	const busName = "org.mpris.MediaPlayer2.test"
+	b := &MPRISBackend{events: make(chan events.Event, 1)}
+	b.players.Store([]Player{{BusName: busName}})
+
+	changed := map[string]dbusx.Variant{
+		"Metadata": dbusx.MakeVariant(map[string]dbusx.Variant{
+			"mpris:trackid": dbusx.MakeVariant(dbusx.ObjectPath("/track/1")),
+			"xesam:title":   dbusx.MakeVariant("Song"),
+			"xesam:asText":  dbusx.MakeVariant("la la la"),
+		}),
+	}
+	if err := b.UpdatePlayerProperties(busName, changed); err != nil {
+		t.Fatalf("UpdatePlayerProperties: %v", err)
+	}
+
+	p, err := b.GetPlayerFromCache(busName)
+	if err != nil {
+		t.Fatalf("GetPlayerFromCache: %v", err)
+	}
+	want := map[string]string{"mpris:trackid": "/track/1", "xesam:title": "Song"}
+	if !maps.Equal(p.Metadata, want) {
+		t.Errorf("Metadata = %v, want %v", p.Metadata, want)
+	}
 }
 
 func TestGetPlayerFromCache(t *testing.T) {
