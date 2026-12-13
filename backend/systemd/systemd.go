@@ -182,11 +182,11 @@ func (s *SystemdBackend) ListServices() ([]Service, error) {
 	out := make([]Service, 0, len(s.config.SystemServices)+len(s.config.UserServices))
 	start := time.Now()
 
-	sysSvcs, err := s.listServices(s.sysManager, ScopeSystem, s.config.SystemServices)
+	sysSvcs, err := s.listServices(ScopeSystem)
 	if err != nil {
 		logger.Warn("[systemd] failed to list system services: %v", err)
 	}
-	userSvcs, err := s.listServices(s.userManager, ScopeUser, s.config.UserServices)
+	userSvcs, err := s.listServices(ScopeUser)
 	if err != nil {
 		logger.Warn("[systemd] failed to list user services: %v", err)
 	}
@@ -284,14 +284,7 @@ func (s *SystemdBackend) RefreshService(name string, scope UnitScope) (*Service,
 // configured returns the config entry for this service, the zero value if
 // it isn't in the configured list.
 func (s *SystemdBackend) configured(name string, scope UnitScope) config.SystemdService {
-	var configured []config.SystemdService
-	switch scope {
-	case ScopeSystem:
-		configured = s.config.SystemServices
-	case ScopeUser:
-		configured = s.config.UserServices
-	}
-	for _, svc := range configured {
+	for _, svc := range s.servicesFor(scope) {
 		if svc.Name == name {
 			return svc
 		}
@@ -307,11 +300,9 @@ func (s *SystemdBackend) IsInternal(name string, scope UnitScope) bool {
 	return s.configured(name, scope).Internal
 }
 
-func (s *SystemdBackend) listServices(
-	m *manager,
-	scope UnitScope,
-	configured []config.SystemdService,
-) ([]Service, error) {
+func (s *SystemdBackend) listServices(scope UnitScope) ([]Service, error) {
+	m := s.managerForScope(scope)
+	configured := s.servicesFor(scope)
 	if m == nil {
 		return nil, nil
 	}
@@ -393,6 +384,17 @@ func (s *SystemdBackend) StopService(name string, scope UnitScope) error {
 func (s *SystemdBackend) RestartService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] restarting service %s/%s", scope, name)
 	return s.Execute(name, scope, (*manager).restart)
+}
+
+// servicesFor returns the services configured in scope.
+func (s *SystemdBackend) servicesFor(scope UnitScope) []config.SystemdService {
+	switch scope {
+	case ScopeSystem:
+		return s.config.SystemServices
+	case ScopeUser:
+		return s.config.UserServices
+	}
+	return nil
 }
 
 func (s *SystemdBackend) managerForScope(scope UnitScope) *manager {
