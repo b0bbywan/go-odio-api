@@ -12,17 +12,9 @@ func TestTransitionalUnits(t *testing.T) {
 		{Name: "spotifyd.service", Scope: ScopeUser, ActiveState: "failed"},
 		{Name: "qbzd.service", Scope: ScopeUser, ActiveState: "deactivating"},
 		{Name: "bluetooth.service", Scope: ScopeSystem, ActiveState: "activating"},
-		{Name: "unwatched.service", Scope: ScopeUser, ActiveState: "reloading"},
-	}
-	watched := map[string]bool{
-		"odio-screen.service": true,
-		"mpd.service":         true,
-		"spotifyd.service":    true,
-		"qbzd.service":        true,
-		"bluetooth.service":   true,
 	}
 
-	got := transitionalUnits(services, watched)
+	got := transitionalUnits(services)
 	want := []string{"odio-screen.service", "qbzd.service"}
 	if !slices.Equal(got, want) {
 		t.Errorf("transitionalUnits = %v, want %v", got, want)
@@ -30,10 +22,7 @@ func TestTransitionalUnits(t *testing.T) {
 }
 
 func TestTrackTransitionalLeavesDBusModeToSignals(t *testing.T) {
-	l := &Listener{
-		supportsUTMP: true,
-		userWatched:  map[string]bool{"odio-screen.service": true},
-	}
+	l := &Listener{supportsUTMP: true}
 
 	l.trackTransitional([]Service{{Name: "odio-screen.service", Scope: ScopeUser, ActiveState: "activating"}})
 

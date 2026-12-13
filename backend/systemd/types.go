@@ -17,8 +17,6 @@ type Listener struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	subs         []*dbusx.Subscription
-	sysWatched   map[string]bool
-	userWatched  map[string]bool
 	supportsUTMP bool
 
 	// Deduplication: last known state per service/scope
