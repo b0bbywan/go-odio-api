@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,5 +165,109 @@ func TestCloseDuringInFlightReload(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("events channel still open after Close")
 		}
+	}
+}
+
+// latePlayer mimics shairport-sync: it takes its name before its object is
+// ready, failing every GetAll until then.
+type latePlayer struct {
+	ready atomic.Bool
+	tried chan struct{} // closed on the first GetAll refused
+	once  sync.Once
+}
+
+func (p *latePlayer) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
+	if !p.ready.Load() {
+		p.once.Do(func() { close(p.tried) })
+		return nil, dbus.NewError("org.freedesktop.DBus.Error.UnknownObject", nil)
+	}
+	switch iface {
+	case MPRIS_INTERFACE:
+		return map[string]dbus.Variant{"Identity": dbus.MakeVariant("Late")}, nil
+	case MPRIS_PLAYER_IFACE:
+		return map[string]dbus.Variant{"PlaybackStatus": dbus.MakeVariant("Playing")}, nil
+	}
+	return nil, dbus.MakeFailedError(errors.New("unknown interface"))
+}
+
+func (p *latePlayer) Get(iface, prop string) (dbus.Variant, *dbus.Error) {
+	return dbus.Variant{}, dbus.MakeFailedError(errors.New("unknown property"))
+}
+
+// exportLatePlayer registers a latePlayer under a unique MPRIS name and
+// returns the connection it signals from.
+func exportLatePlayer(t *testing.T) (*dbus.Conn, *latePlayer, string) {
+	t.Helper()
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		t.Skipf("no session bus: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	p := &latePlayer{tried: make(chan struct{})}
+	if err := conn.Export(p, MPRIS_PATH, dbusx.DBUS_PROP_IFACE); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	name := fmt.Sprintf("%s.odio_late_%d_%d", MPRIS_PREFIX, os.Getpid(), time.Now().UnixNano())
+	reply, err := conn.RequestName(name, dbus.NameFlagDoNotQueue)
+	if err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
+		t.Fatalf("RequestName(%s) = %v, %v", name, reply, err)
+	}
+	return conn, p, name
+}
+
+// readyAndSignal waits for the backend's refused load, then makes the player
+// ready and emits its first PropertiesChanged.
+func readyAndSignal(t *testing.T, conn *dbus.Conn, p *latePlayer) {
+	t.Helper()
+	select {
+	case <-p.tried:
+	case <-time.After(2 * time.Second):
+		t.Fatal("backend never tried to load the player")
+	}
+	p.ready.Store(true)
+	changed := map[string]dbus.Variant{"PlaybackStatus": dbus.MakeVariant("Playing")}
+	if err := conn.Emit(MPRIS_PATH, dbusx.DBUS_PROP_CHANGED_SIGNAL, MPRIS_PLAYER_IFACE, changed, []string{}); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+}
+
+func waitForPlayer(t *testing.T, b *MPRISBackend, name string) *Player {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if p := findPlayer(t, b, name); p != nil {
+			return p
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("player %s never listed", name)
+	return nil
+}
+
+// A player appearing before its object is exported is loaded on its first signal.
+func TestPlayerAppearingTooEarlyIsLoadedOnItsFirstSignal(t *testing.T) {
+	b := startBackend(t, 500*time.Millisecond)
+	defer b.Close()
+
+	conn, p, name := exportLatePlayer(t)
+	readyAndSignal(t, conn, p)
+
+	if got := waitForPlayer(t, b, name); got.Identity != "Late" {
+		t.Errorf("Identity = %q, want Late", got.Identity)
+	}
+}
+
+// Same for a player that is not ready yet when the backend starts.
+func TestPlayerNotReadyAtStartIsLoadedOnItsFirstSignal(t *testing.T) {
+	conn, p, name := exportLatePlayer(t)
+	b := startBackend(t, 500*time.Millisecond)
+	defer b.Close()
+
+	readyAndSignal(t, conn, p)
+
+	if got := waitForPlayer(t, b, name); got.Identity != "Late" {
+		t.Errorf("Identity = %q, want Late", got.Identity)
 	}
 }
