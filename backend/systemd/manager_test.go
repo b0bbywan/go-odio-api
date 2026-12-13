@@ -131,8 +131,11 @@ func TestListServicesThroughManager(t *testing.T) {
 		"UnitFileState": dbus.MakeVariant("enabled"),
 	})
 
-	s := &SystemdBackend{}
-	got, err := s.listServices(m, ScopeUser, []config.SystemdService{{Name: "mpd.service", URL: ":8080"}, {Name: "gone.service"}})
+	s := &SystemdBackend{
+		userManager: m,
+		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}, {Name: "gone.service"}}},
+	}
+	got, err := s.listServices(ScopeUser)
 	if err != nil {
 		t.Fatalf("listServices: %v", err)
 	}
