@@ -236,10 +236,7 @@ func (m *MPRISBackend) UpdatePlayerProperties(busName string, changed map[string
 			case "Metadata":
 				if metaMap, ok := dbusx.Extract[map[string]dbusx.Variant](variant); ok {
 					oldTrackID := players[i].Metadata["mpris:trackid"]
-					players[i].Metadata = make(map[string]string)
-					for k, v := range metaMap {
-						players[i].Metadata[k] = formatMetadataValue(v.Value())
-					}
+					players[i].Metadata = extractMetadata(metaMap)
 					// Track changed — reset stale position from previous track
 					newTrackID := players[i].Metadata["mpris:trackid"]
 					if newTrackID != oldTrackID {
