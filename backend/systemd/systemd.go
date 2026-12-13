@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
@@ -261,19 +262,17 @@ func (s *SystemdBackend) UpdateService(updated Service) error {
 
 // RefreshService reloads a specific service from systemd and updates the cache.
 func (s *SystemdBackend) RefreshService(name string, scope UnitScope) (*Service, error) {
-	props, err := s.managerForScope(scope).unit(name).GetAll(SYSTEMD_UNIT_IFACE)
+	m := s.managerForScope(scope)
+	units, err := m.listUnits([]string{name})
 	if err != nil {
-		logger.Debug("[systemd] failed to get %s unit properties: %v", name, err)
-		props = nil
+		logger.Debug("[systemd] failed to list %s unit: %v", name, err)
+		return nil, err
+	}
+	if len(units) != 1 {
+		return nil, fmt.Errorf("systemd listed %d units for %s", len(units), name)
 	}
 
-	svc := serviceFromProps(name, scope, props)
-	// URL, Open and Internal are config-derived, not D-Bus-derived, so
-	// serviceFromProps can't know about them. Without this lookup, every
-	// refresh wipes them.
-	cfg := s.configured(name, scope)
-	svc.URL, svc.Open, svc.Internal = cfg.URL, cfg.Open, cfg.Internal
-
+	svc := serviceFromUnit(m, scope, units[0], s.configured(name, scope))
 	if err := s.UpdateService(svc); err != nil {
 		logger.Debug("[systemd] failed to update %s: %v", name, err)
 		return nil, err
@@ -323,36 +322,45 @@ func (s *SystemdBackend) listServices(
 		byName[svc.Name] = svc
 	}
 	services := make([]Service, 0, len(names))
-	var units []unitStatus
-	if err := m.object().Store(&units, SYSTEMD_METHOD_LIST_UNITS_BY_NAMES, names); err != nil {
+	units, err := m.listUnits(names)
+	if err != nil {
 		return nil, err
 	}
 
 	for _, unit := range units {
-		if loaded := unit.LoadState == "loaded"; loaded {
-			svc := Service{
-				Name:        unit.Name,
-				Scope:       scope,
-				ActiveState: unit.ActiveState,
-				Running:     unit.SubState == "running",
-				Exists:      loaded,
-				Description: unit.Description,
-				URL:         byName[unit.Name].URL,
-				Open:        byName[unit.Name].Open,
-				Internal:    byName[unit.Name].Internal,
-			}
-			enabled, err := m.unit(unit.Name).Get(SYSTEMD_UNIT_IFACE, "UnitFileState")
-			if err != nil {
-				logger.Warn("[systemd] failed to get %s UnitFileState: %v", unit.Name, err)
-			} else if state, ok := dbusx.Extract[string](enabled); ok {
-				svc.Enabled = state == "enabled"
-			}
-
-			services = append(services, svc)
+		if unit.LoadState == "loaded" {
+			services = append(services, serviceFromUnit(m, scope, unit, byName[unit.Name]))
 		}
 	}
 
 	return services, nil
+}
+
+// serviceFromUnit builds a Service from a ListUnitsByNames entry and its
+// config entry. A unit that isn't loaded doesn't exist.
+func serviceFromUnit(m *manager, scope UnitScope, unit unitStatus, cfg config.SystemdService) Service {
+	svc := Service{
+		Name:     unit.Name,
+		Scope:    scope,
+		URL:      cfg.URL,
+		Open:     cfg.Open,
+		Internal: cfg.Internal,
+	}
+	if unit.LoadState != "loaded" {
+		return svc
+	}
+
+	svc.Exists = true
+	svc.ActiveState = unit.ActiveState
+	svc.Running = unit.SubState == "running"
+	svc.Description = unit.Description
+	enabled, err := m.unit(unit.Name).Get(SYSTEMD_UNIT_IFACE, "UnitFileState")
+	if err != nil {
+		logger.Warn("[systemd] failed to get %s UnitFileState: %v", unit.Name, err)
+	} else if state, ok := dbusx.Extract[string](enabled); ok {
+		svc.Enabled = state == "enabled"
+	}
+	return svc
 }
 
 func (s *SystemdBackend) EnableService(name string, scope UnitScope) error {

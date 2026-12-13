@@ -18,6 +18,12 @@ func (m *manager) unit(name string) dbusx.Object {
 	return m.client.Object(m.dest, unitPath(name))
 }
 
+func (m *manager) listUnits(names []string) ([]unitStatus, error) {
+	var units []unitStatus
+	err := m.object().Store(&units, SYSTEMD_METHOD_LIST_UNITS_BY_NAMES, names)
+	return units, err
+}
+
 // watchJobs subscribes to JobRemoved, which runJob waits on.
 func (m *manager) watchJobs() error {
 	sub, err := m.client.Subscribe(m.jobRemoved, dbusx.Match{
