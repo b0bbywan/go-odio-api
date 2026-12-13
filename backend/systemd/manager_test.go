@@ -172,6 +172,32 @@ func TestRefreshServiceThroughManager(t *testing.T) {
 	}
 }
 
+func TestRefreshServiceMarksAMissingUnit(t *testing.T) {
+	fake := &fakeManager{units: []unitStatus{
+		{Name: "mpd.service", LoadState: "not-found", ActiveState: "inactive", SubState: "dead", Path: unitPath("mpd.service"), JobPath: "/"},
+	}}
+	m := exportManager(t, context.Background(), fake)
+
+	s := &SystemdBackend{
+		userManager: m,
+		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service", URL: ":8080"}}},
+		cache:       cache.New[[]Service](0),
+	}
+	s.cache.Set(cacheKey, []Service{{Name: "mpd.service", Scope: ScopeUser, ActiveState: "active", Running: true, Enabled: true, Exists: true}})
+
+	got, err := s.RefreshService("mpd.service", ScopeUser)
+	if err != nil {
+		t.Fatalf("RefreshService: %v", err)
+	}
+	want := Service{Name: "mpd.service", Scope: ScopeUser, URL: ":8080"}
+	if *got != want {
+		t.Errorf("RefreshService = %+v, want %+v", *got, want)
+	}
+	if cached, ok := s.GetService("mpd.service", ScopeUser); !ok || *cached != want {
+		t.Errorf("cached = %+v, %v, want %+v", cached, ok, want)
+	}
+}
+
 func TestStartServiceSendsTheEscapedName(t *testing.T) {
 	const unit = `pw-vol@Sendspin:\x2b10\x25.service`
 	job := dbus.ObjectPath("/org/freedesktop/systemd1/job/1")
