@@ -108,14 +108,15 @@ func (m *manager) enable(name string) error {
 	return m.start(name)
 }
 
+// disable stops the unit last, so the state read on its stop is disabled.
 func (m *manager) disable(name string) error {
-	if err := m.stop(name); err != nil {
-		return err
-	}
 	if err := m.object().Call(SYSTEMD_METHOD_DISABLE_UNIT_FILES, []string{name}, false); err != nil {
 		return err
 	}
-	return m.object().Call(SYSTEMD_METHOD_RELOAD)
+	if err := m.object().Call(SYSTEMD_METHOD_RELOAD); err != nil {
+		return err
+	}
+	return m.stop(name)
 }
 
 // close stops waiting on jobs and fails the manager's calls in flight.
