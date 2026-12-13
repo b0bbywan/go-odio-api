@@ -369,7 +369,7 @@ func (b *BluetoothBackend) registerAgent() error {
 		return err
 	}
 
-	manager := b.getObj(BLUETOOTH_PREFIX, BLUEZ_PATH)
+	manager := b.object(BLUEZ_PATH)
 	if err := b.RequestNoInputOutputAgent(manager); err != nil {
 		return err
 	}

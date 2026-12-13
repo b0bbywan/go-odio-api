@@ -12,7 +12,7 @@ import (
 var macRegex = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
 
 func (b *BluetoothBackend) adapter() dbusx.Object {
-	return b.getObj(BLUETOOTH_PREFIX, BLUETOOTH_PATH)
+	return b.object(BLUETOOTH_PATH)
 }
 
 func (b *BluetoothBackend) setAdapterProp(prop string, value interface{}) error {
@@ -34,8 +34,9 @@ func upsertDevice(devices []BluetoothDevice, d BluetoothDevice) []BluetoothDevic
 	return append(out, d)
 }
 
-func (b *BluetoothBackend) getObj(prefix, path string) dbusx.Object {
-	return b.bus.Object(prefix, dbusx.ObjectPath(path))
+// object addresses a BlueZ object.
+func (b *BluetoothBackend) object(path dbusx.ObjectPath) dbusx.Object {
+	return b.bus.Object(BLUETOOTH_PREFIX, path)
 }
 
 // iterateAdapterDevices iterates over all devices belonging to our adapter
@@ -161,11 +162,11 @@ func (b *BluetoothBackend) setDiscoveryFilter() error {
 // connectDevice gets the pairing deadline: a first connect bonds the device
 // and takes several seconds, well past the generic call timeout.
 func (b *BluetoothBackend) connectDevice(path dbusx.ObjectPath) error {
-	return b.getObj(BLUETOOTH_PREFIX, string(path)).CallTimeout(b.pairingTimeout, DEVICE_CONNECT)
+	return b.object(path).CallTimeout(b.pairingTimeout, DEVICE_CONNECT)
 }
 
 func (b *BluetoothBackend) disconnectDevice(path dbusx.ObjectPath) error {
-	return b.getObj(BLUETOOTH_PREFIX, string(path)).Call(DEVICE_DISCONNECT)
+	return b.object(path).Call(DEVICE_DISCONNECT)
 }
 
 func (b *BluetoothBackend) getAdapterBoolProp(prop BluetoothState) bool {
@@ -206,7 +207,7 @@ func (b *BluetoothBackend) hasConnectedDevices() bool {
 }
 
 func (b *BluetoothBackend) trustDevice(path dbusx.ObjectPath) bool {
-	obj := b.getObj(BLUETOOTH_PREFIX, string(path))
+	obj := b.object(path)
 	if err := obj.Set(BLUETOOTH_DEVICE, BT_STATE_TRUSTED.String(), true); err != nil {
 		logger.Warn("[bluetooth] failed to trust device: %v", err)
 		return false
@@ -259,7 +260,7 @@ func (b *BluetoothBackend) SetTimeOut(prop string) error {
 }
 
 func (b *BluetoothBackend) getManagedObjects() (map[dbusx.ObjectPath]map[string]map[string]dbusx.Variant, error) {
-	objManager := b.getObj(BLUETOOTH_PREFIX, "/")
+	objManager := b.object("/")
 	var managedObjects map[dbusx.ObjectPath]map[string]map[string]dbusx.Variant
 	if err := objManager.Store(&managedObjects, MANAGED_OBJECTS); err != nil {
 		logger.Warn("[bluetooth] failed to query BlueZ managed objects: %v", err)
@@ -315,7 +316,7 @@ func (b *BluetoothBackend) unregisterAgent() {
 		return
 	}
 
-	manager := b.getObj(BLUETOOTH_PREFIX, BLUEZ_PATH)
+	manager := b.object(BLUEZ_PATH)
 	if err := manager.Call(
 		UNREGISTER_AGENT,
 		dbusx.ObjectPath(AGENT_PATH),
