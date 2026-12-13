@@ -406,13 +406,3 @@ func (s *SystemdBackend) managerForScope(scope UnitScope) *manager {
 func (s *SystemdBackend) CacheUpdatedAt() time.Time {
 	return s.cache.UpdatedAt()
 }
-
-// invalidateCache invalidates the entire cache (used if need to reload everything)
-func (s *SystemdBackend) invalidateCache() {
-	s.cache.Delete(cacheKey)
-}
-
-// InvalidateCache is the public API to invalidate the cache if necessary
-func (s *SystemdBackend) InvalidateCache() {
-	s.invalidateCache()
-}
