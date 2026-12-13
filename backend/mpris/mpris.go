@@ -104,6 +104,9 @@ func (m *MPRISBackend) ListPlayers() ([]Player, error) {
 			player, err := m.getPlayerFromDBus(name)
 			if err != nil {
 				logger.Warn("[mpris] failed to get player info for %s: %v", name, err)
+				if owner, err := m.bus.NameOwner(name); err == nil {
+					m.deferPlayer(name, owner)
+				}
 				continue
 			}
 			players = append(players, player)
@@ -366,6 +369,41 @@ func (m *MPRISBackend) findPlayerByUniqueName(uniqueName string) string {
 		}
 	}
 	return ""
+}
+
+// deferPlayer remembers a player whose load failed, to load it on its first signal.
+func (m *MPRISBackend) deferPlayer(busName, owner string) {
+	m.pendingMu.Lock()
+	defer m.pendingMu.Unlock()
+	if m.pending == nil {
+		m.pending = make(map[string]string)
+	}
+	m.pending[owner] = busName
+}
+
+// loadPending loads the deferred player owned by sender, if any: its signal
+// shows its object is exported, and the load reads its whole state.
+func (m *MPRISBackend) loadPending(sender string) {
+	m.pendingMu.Lock()
+	busName, ok := m.pending[sender]
+	m.pendingMu.Unlock()
+	if !ok {
+		return
+	}
+
+	if _, err := m.ReloadPlayerFromDBus(busName); err != nil {
+		logger.Debug("[mpris] deferred player %s still not loadable: %v", busName, err)
+		return
+	}
+	m.forgetPending(sender)
+	logger.Info("[mpris] loaded deferred player %s", busName)
+}
+
+// forgetPending drops a deferred player, once loaded or gone from the bus.
+func (m *MPRISBackend) forgetPending(owner string) {
+	m.pendingMu.Lock()
+	delete(m.pending, owner)
+	m.pendingMu.Unlock()
 }
 
 // getPlayerFromDBus loads an MPRIS player from D-Bus with all its properties.
