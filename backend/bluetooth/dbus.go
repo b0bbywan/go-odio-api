@@ -16,7 +16,11 @@ func (b *BluetoothBackend) adapter() dbusx.Object {
 }
 
 func (b *BluetoothBackend) setAdapterProp(prop string, value interface{}) error {
-	return b.adapter().Set(BLUETOOTH_ADAPTER, prop, value)
+	err := b.adapter().Set(BLUETOOTH_ADAPTER, prop, value)
+	if err != nil {
+		logger.Warn("[bluetooth] failed to set adapter %s to %v: %v", prop, value, err)
+	}
+	return err
 }
 
 // upsertDevice returns a copy of devices with d replacing any entry sharing its
@@ -219,19 +223,11 @@ func (b *BluetoothBackend) trustDevice(path dbusx.ObjectPath) bool {
 }
 
 func (b *BluetoothBackend) SetPairable(state bool) error {
-	if err := b.setAdapterProp(BT_STATE_PAIRABLE.String(), state); err != nil {
-		logger.Warn("[bluetooth] failed to set adapter pairable %v: %v", state, err)
-		return err
-	}
-	return nil
+	return b.setAdapterProp(BT_STATE_PAIRABLE.String(), state)
 }
 
 func (b *BluetoothBackend) SetDiscoverable(state bool) error {
-	if err := b.setAdapterProp(BT_STATE_DISCOVERABLE.String(), state); err != nil {
-		logger.Warn("[bluetooth] failed to set adapter discoverable %v: %v", state, err)
-		return err
-	}
-	return nil
+	return b.setAdapterProp(BT_STATE_DISCOVERABLE.String(), state)
 }
 
 func (b *BluetoothBackend) SetDiscoverableAndPairable(state bool) error {
@@ -247,19 +243,11 @@ func (b *BluetoothBackend) SetDiscoverableAndPairable(state bool) error {
 }
 
 func (b *BluetoothBackend) PowerOnAdapter(state bool) error {
-	if err := b.setAdapterProp(BT_STATE_POWERED.String(), state); err != nil {
-		logger.Warn("[bluetooth] failed to set adapter powered %v: %v", state, err)
-		return err
-	}
-	return nil
+	return b.setAdapterProp(BT_STATE_POWERED.String(), state)
 }
 
 func (b *BluetoothBackend) SetTimeOut(prop string) error {
-	if err := b.setAdapterProp(prop, uint32(b.pairingTimeout.Seconds())); err != nil {
-		logger.Warn("[bluetooth] failed to set adapter %s timeout: %v", prop, err)
-		return err
-	}
-	return nil
+	return b.setAdapterProp(prop, uint32(b.pairingTimeout.Seconds()))
 }
 
 func (b *BluetoothBackend) getManagedObjects() (map[dbusx.ObjectPath]map[string]map[string]dbusx.Variant, error) {
