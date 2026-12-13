@@ -42,10 +42,6 @@ func (u fakeUnit) Get(iface, prop string) (dbus.Variant, *dbus.Error) {
 	return v, nil
 }
 
-func (u fakeUnit) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
-	return u, nil
-}
-
 func exportUnit(t *testing.T, fake *fakeManager, name string, props fakeUnit) {
 	t.Helper()
 	if err := fake.conn.Export(props, unitPath(name), dbusx.DBUS_PROP_IFACE); err != nil {
@@ -150,13 +146,12 @@ func TestListServicesThroughManager(t *testing.T) {
 }
 
 func TestRefreshServiceThroughManager(t *testing.T) {
-	fake := &fakeManager{}
+	fake := &fakeManager{units: []unitStatus{
+		{Name: "mpd.service", Description: "Music Player Daemon", LoadState: "loaded", ActiveState: "inactive", SubState: "dead", Path: unitPath("mpd.service"), JobPath: "/"},
+	}}
 	m := exportManager(t, context.Background(), fake)
 	exportUnit(t, fake, "mpd.service", fakeUnit{
 		"UnitFileState": dbus.MakeVariant("disabled"),
-		"ActiveState":   dbus.MakeVariant("inactive"),
-		"SubState":      dbus.MakeVariant("dead"),
-		"Description":   dbus.MakeVariant("Music Player Daemon"),
 	})
 
 	s := &SystemdBackend{

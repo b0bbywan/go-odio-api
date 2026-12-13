@@ -84,33 +84,6 @@ func stateKey(name string, scope UnitScope) string {
 	return string(scope) + "/" + name
 }
 
-func serviceFromProps(name string, scope UnitScope, props map[string]dbusx.Variant) Service {
-	svc := Service{
-		Name:  name,
-		Scope: scope,
-	}
-
-	fileState, _ := dbusx.Prop[string](props, "UnitFileState")
-	if fileState == "" {
-		svc.Exists = false
-		svc.Enabled = false
-		return svc
-	}
-
-	svc.Exists = true
-	svc.Enabled = fileState == "enabled"
-	svc.ActiveState, _ = dbusx.Prop[string](props, "ActiveState")
-
-	subState, _ := dbusx.Prop[string](props, "SubState")
-	svc.Running = svc.ActiveState == "active" && subState == "running"
-
-	if desc, ok := dbusx.Prop[string](props, "Description"); ok {
-		svc.Description = desc
-	}
-
-	return svc
-}
-
 func ParseUnitScope(v string) (UnitScope, bool) {
 	switch UnitScope(v) {
 	case ScopeSystem, ScopeUser:
