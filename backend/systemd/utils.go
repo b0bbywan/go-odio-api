@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
@@ -82,6 +83,13 @@ func parseHexByte(s string, b *byte) bool {
 // stateKey generates a unique key for the service/scope pair
 func stateKey(name string, scope UnitScope) string {
 	return string(scope) + "/" + name
+}
+
+// indexService returns the index of the name/scope service, -1 if absent.
+func indexService(services []Service, name string, scope UnitScope) int {
+	return slices.IndexFunc(services, func(svc Service) bool {
+		return svc.Name == name && svc.Scope == scope
+	})
 }
 
 func ParseUnitScope(v string) (UnitScope, bool) {

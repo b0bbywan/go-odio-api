@@ -225,12 +225,12 @@ func (s *SystemdBackend) GetService(name string, scope UnitScope) (*Service, boo
 		return nil, false
 	}
 
-	for _, svc := range services {
-		if svc.Name == name && svc.Scope == scope {
-			return &svc, true
-		}
+	i := indexService(services, name, scope)
+	if i < 0 {
+		return nil, false
 	}
-	return nil, false
+	svc := services[i]
+	return &svc, true
 }
 
 // UpdateService updates a specific service in the cache
@@ -242,16 +242,9 @@ func (s *SystemdBackend) UpdateService(updated Service) error {
 		return err
 	}
 
-	found := false
-	for i, svc := range services {
-		if svc.Name == updated.Name && svc.Scope == updated.Scope {
-			services[i] = updated
-			found = true
-			break
-		}
-	}
-
-	if !found {
+	if i := indexService(services, updated.Name, updated.Scope); i >= 0 {
+		services[i] = updated
+	} else {
 		// Service not in cache, add it
 		services = append(services, updated)
 	}
