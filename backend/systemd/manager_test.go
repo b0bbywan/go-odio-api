@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/b0bbywan/go-odio-api/backend/dbusx"
 	"github.com/b0bbywan/go-odio-api/config"
+	"github.com/b0bbywan/go-odio-api/events"
 )
 
 // fakeManager answers StartUnit with job, announcing removed as JobRemoved
@@ -24,6 +26,7 @@ type fakeManager struct {
 	removed dbus.ObjectPath
 	units   []unitStatus
 	started chan string
+	file    *unitFile
 }
 
 func (f *fakeManager) ListUnitsByNames(names []string) ([]unitStatus, *dbus.Error) {
@@ -214,5 +217,87 @@ func TestStartServiceSendsTheEscapedName(t *testing.T) {
 	}
 	if got := <-fake.started; got != unit {
 		t.Errorf("StartUnit got %q, want %q", got, unit)
+	}
+}
+
+// unitFile serves a unit's UnitFileState, set by Enable/DisableUnitFiles.
+type unitFile struct {
+	mu    sync.Mutex
+	state string
+}
+
+func (u *unitFile) Get(iface, prop string) (dbus.Variant, *dbus.Error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return dbus.MakeVariant(u.state), nil
+}
+
+func (u *unitFile) set(state string) {
+	u.mu.Lock()
+	u.state = state
+	u.mu.Unlock()
+}
+
+func (f *fakeManager) EnableUnitFiles(files []string, runtime, force bool) *dbus.Error {
+	f.file.set("enabled")
+	return nil
+}
+
+func (f *fakeManager) DisableUnitFiles(files []string, runtime bool) *dbus.Error {
+	f.file.set("disabled")
+	return nil
+}
+
+func (f *fakeManager) Reload() *dbus.Error { return nil }
+
+func (f *fakeManager) StopUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	return f.StartUnit(name, mode)
+}
+
+// Enable and disable report the new unit file state, even when the start or
+// stop that comes with it changes nothing and so raises no event.
+func TestUnitFileChangeIsReported(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		from string
+		want bool
+		act  func(*SystemdBackend, string, UnitScope) error
+	}{
+		{"disable", "enabled", false, (*SystemdBackend).DisableService},
+		{"enable", "disabled", true, (*SystemdBackend).EnableService},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job := dbus.ObjectPath("/org/freedesktop/systemd1/job/1")
+			file := &unitFile{state: tc.from}
+			fake := &fakeManager{job: job, removed: job, file: file, units: []unitStatus{
+				{Name: "mpd.service", LoadState: "loaded", ActiveState: "inactive", SubState: "dead", Path: unitPath("mpd.service"), JobPath: "/"},
+			}}
+			m := exportManager(t, context.Background(), fake)
+			if err := fake.conn.Export(file, unitPath("mpd.service"), dbusx.DBUS_PROP_IFACE); err != nil {
+				t.Fatalf("Export: %v", err)
+			}
+
+			s := &SystemdBackend{
+				userManager: m,
+				config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: "mpd.service"}}},
+				events:      make(chan events.Event, 1),
+			}
+			s.cache.Store([]Service{{Name: "mpd.service", Scope: ScopeUser, ActiveState: "inactive", Enabled: !tc.want, Exists: true}})
+
+			if err := tc.act(s, "mpd.service", ScopeUser); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if cached, ok := s.GetService("mpd.service", ScopeUser); !ok || cached.Enabled != tc.want {
+				t.Errorf("cached = %+v, %v, want Enabled=%v", cached, ok, tc.want)
+			}
+			select {
+			case e := <-s.events:
+				if svc, ok := e.Data.(Service); e.Type != events.TypeServiceUpdated || !ok || svc.Enabled != tc.want {
+					t.Errorf("event = %s %+v, want %s with Enabled=%v", e.Type, e.Data, events.TypeServiceUpdated, tc.want)
+				}
+			default:
+				t.Errorf("no %s event", events.TypeServiceUpdated)
+			}
+		})
 	}
 }
