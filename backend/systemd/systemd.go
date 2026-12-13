@@ -350,12 +350,31 @@ func serviceFromUnit(m *manager, scope UnitScope, unit unitStatus, cfg config.Sy
 
 func (s *SystemdBackend) EnableService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] enabling service %s/%s", scope, name)
-	return s.Execute(name, scope, (*manager).enable)
+	if err := s.Execute(name, scope, (*manager).enable); err != nil {
+		return err
+	}
+	s.announce(name, scope)
+	return nil
 }
 
 func (s *SystemdBackend) DisableService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] disabling service %s/%s", scope, name)
-	return s.Execute(name, scope, (*manager).disable)
+	if err := s.Execute(name, scope, (*manager).disable); err != nil {
+		return err
+	}
+	s.announce(name, scope)
+	return nil
+}
+
+// announce reads a unit again and emits it: a unit file change raises no
+// event, and the start or stop that comes with it may change nothing.
+func (s *SystemdBackend) announce(name string, scope UnitScope) {
+	svc, err := s.RefreshService(name, scope)
+	if err != nil {
+		logger.Warn("[systemd] failed to refresh %s/%s: %v", scope, name, err)
+		return
+	}
+	s.notifyService(*svc)
 }
 
 func (s *SystemdBackend) StartService(name string, scope UnitScope) error {
