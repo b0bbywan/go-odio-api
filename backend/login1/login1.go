@@ -89,7 +89,7 @@ func (l *Login1Backend) Reboot() error {
 	}
 	logger.Info("[login1] Reboot requested")
 	l.notify("reboot")
-	return l.callMethod(LOGIN1_PREFIX, LOGIN1_METHOD_REBOOT, true)
+	return l.manager().Call(LOGIN1_METHOD_REBOOT, true)
 }
 
 func (l *Login1Backend) PowerOff() error {
@@ -98,7 +98,7 @@ func (l *Login1Backend) PowerOff() error {
 	}
 	logger.Info("[login1] PowerOff requested")
 	l.notify("poweroff")
-	return l.callMethod(LOGIN1_PREFIX, LOGIN1_METHOD_POWEROFF, true)
+	return l.manager().Call(LOGIN1_METHOD_POWEROFF, true)
 }
 
 func (l *Login1Backend) Status() PowerStatus {
