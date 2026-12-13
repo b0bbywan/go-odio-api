@@ -92,27 +92,15 @@ func (b *BluetoothBackend) cancelScanTimer() {
 // BlueZ on the next real transition (connect/disconnect/pair) and when the scan
 // stops.
 func (b *BluetoothBackend) handleDiscoveredDevice(path dbusx.ObjectPath, props map[string]dbusx.Variant) {
-	// Ignore devices belonging to another adapter.
-	if adapterVar, ok := props[BT_PROP_ADAPTER]; ok {
-		if ap, ok := dbusx.Extract[dbusx.ObjectPath](adapterVar); ok && string(ap) != BLUETOOTH_PATH {
-			return
-		}
-	}
-	address := extractString(props, BT_PROP_ADDRESS)
-	if address == "" {
-		address = addressFromPath(path)
-	}
-	if address == "" {
+	if !onAdapter(props) {
 		return
 	}
-
-	device := BluetoothDevice{
-		Address:   address,
-		Name:      extractString(props, BT_PROP_NAME),
-		Paired:    extractBoolProp(props, BT_STATE_PAIRED),
-		Bonded:    extractBoolProp(props, BT_STATE_BONDED),
-		Trusted:   extractBoolProp(props, BT_STATE_TRUSTED),
-		Connected: extractBoolProp(props, BT_STATE_CONNECTED),
+	device := deviceFromProps(props)
+	if device.Address == "" {
+		device.Address = addressFromPath(path)
+	}
+	if device.Address == "" {
+		return
 	}
 
 	// Hold scanMu across the check and the updates so a concurrent StopScan can't

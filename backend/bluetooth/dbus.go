@@ -49,20 +49,8 @@ func (b *BluetoothBackend) iterateAdapterDevices(fn func(path dbusx.ObjectPath, 
 
 	for path, ifaces := range managedObjects {
 		dev, ok := ifaces[BLUETOOTH_DEVICE]
-		if !ok {
+		if !ok || !onAdapter(dev) {
 			continue
-		}
-
-		// Filter by adapter
-		if adapterPathVar, ok := dev[BT_PROP_ADAPTER]; ok {
-			adapterPath, ok := dbusx.Extract[dbusx.ObjectPath](adapterPathVar)
-			if !ok {
-				logger.Warn("[bluetooth] invalid adapter path type for device %v", path)
-				continue
-			}
-			if string(adapterPath) != BLUETOOTH_PATH {
-				continue
-			}
 		}
 
 		// Call the callback, stop if it returns false
@@ -81,18 +69,33 @@ func (b *BluetoothBackend) listDevices() ([]BluetoothDevice, error) {
 	devices := []BluetoothDevice{}
 
 	err := b.iterateAdapterDevices(func(path dbusx.ObjectPath, props map[string]dbusx.Variant) bool {
-		devices = append(devices, BluetoothDevice{
-			Address:   extractString(props, BT_PROP_ADDRESS),
-			Name:      extractString(props, BT_PROP_NAME),
-			Paired:    extractBoolProp(props, BT_STATE_PAIRED),
-			Bonded:    extractBoolProp(props, BT_STATE_BONDED),
-			Trusted:   extractBoolProp(props, BT_STATE_TRUSTED),
-			Connected: extractBoolProp(props, BT_STATE_CONNECTED),
-		})
+		devices = append(devices, deviceFromProps(props))
 		return true
 	})
 
 	return devices, err
+}
+
+func deviceFromProps(props map[string]dbusx.Variant) BluetoothDevice {
+	return BluetoothDevice{
+		Address:   extractString(props, BT_PROP_ADDRESS),
+		Name:      extractString(props, BT_PROP_NAME),
+		Paired:    extractBoolProp(props, BT_STATE_PAIRED),
+		Bonded:    extractBoolProp(props, BT_STATE_BONDED),
+		Trusted:   extractBoolProp(props, BT_STATE_TRUSTED),
+		Connected: extractBoolProp(props, BT_STATE_CONNECTED),
+	}
+}
+
+// onAdapter reports whether a device belongs to our adapter; one that doesn't
+// name its adapter is taken as ours.
+func onAdapter(props map[string]dbusx.Variant) bool {
+	v, ok := props[BT_PROP_ADAPTER]
+	if !ok {
+		return true
+	}
+	adapter, ok := dbusx.Extract[dbusx.ObjectPath](v)
+	return ok && adapter == BLUETOOTH_PATH
 }
 
 func extractString(props map[string]dbusx.Variant, key string) string {
