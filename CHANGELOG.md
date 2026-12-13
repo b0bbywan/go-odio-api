@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.19.2 — Smoother Dashboard, Shared D-Bus
+
+_2026-12-14_
+
+- UI: an event updates its section in place instead of replacing it, so
+  a slider being dragged, a tracklist's scroll and the panels opened or
+  closed by hand stay as they are.
+- UI: a slider is left alone while held and for 500ms after release, so
+  volume and seek no longer jump back to the previous value.
+- UI: the event stream opens with the current state of every section, so
+  changes made while the page loaded or was disconnected show right away.
+- UI: unmuting an MPRIS player brings back its previous volume instead of
+  full volume.
+- UI: the page renders when the audio or bluetooth fetch fails (at boot,
+  before PulseAudio is up) instead of stopping at that section.
+- UI: the PWA promo is hidden when the UI is shown inside the PWA.
+- MPRIS: a player that takes its bus name before its object is ready
+  (shairport-sync) is listed once it signals, instead of after a restart.
+- MPRIS: a player's metadata keeps the same keys whether it was just
+  loaded or updated by a signal.
+- Systemd: enable and disable report the new unit file state once done.
+  Disable stops the unit last.
+- Systemd: an unexpected unit property type no longer makes odio-api
+  panic.
+- D-Bus: every backend shares one system and one session bus connection
+  instead of opening its own, with fewer sockets and goroutines. A signal
+  only reaches the subscriptions that match it, and every call has a
+  timeout.
+- Systemd: only the unit PropertiesChanged signals are subscribed to, so
+  systemd's other signals no longer wake odio-api. Unit descriptions come
+  from the unit listing, saving one call per unit.
+- go-systemd and the deprecated amenzhinsky/rfkill are no longer used:
+  systemd goes through the shared D-Bus layer, rfkill switches are read
+  from /dev/rfkill.
+- Every backend keeps its state in a lock-free value. The keyed cache with
+  TTL is gone.
+- Packaging: binaries are stripped and built with -trimpath, about a third
+  smaller (amd64 20.8MB → 14.0MB).
+- Packaging: packages are built with nfpm only, with an Arch Linux package
+  (.pkg.tar.zst) next to the deb and rpm.
+
 ## 0.19.1 — Dashboard Resync After A Restart
 
 _2026-11-28_
