@@ -68,6 +68,8 @@ input:
   #   - key: KEY_RED
   #     action: service.restart
   #     unit: kodi.service       # must be listed in systemd.user
+  #   - key: KEY_BLUE
+  #     action: event            # published on input.key only; "none" unmaps a key
 
 pulseaudio:
   enabled: true
