@@ -212,6 +212,9 @@ func (b *InputBackend) onKey(deviceName string, code evdev.EvCode, value int32) 
 	default:
 		return
 	}
+	if bd.run == nil {
+		return
+	}
 
 	select {
 	case b.presses <- bd:

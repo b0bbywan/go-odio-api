@@ -11,8 +11,12 @@ import (
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
-// actionNone unmaps a key, typically one bound by default.
-const actionNone = "none"
+const (
+	// actionNone unmaps a key, typically one bound by default.
+	actionNone = "none"
+	// actionEvent publishes a key without running anything.
+	actionEvent = "event"
+)
 
 var defaultBindings = []struct {
 	code   evdev.EvCode
@@ -55,6 +59,8 @@ func (b *InputBackend) buildKeymap(user []config.InputBinding) map[evdev.EvCode]
 			logger.Warn("[input] binding skipped: unknown key %q", bd.Key)
 		case bd.Action == actionNone:
 			delete(keymap, code)
+		case bd.Action == actionEvent:
+			keymap[code] = binding{Binding: Binding{Key: key, Action: actionEvent}}
 		default:
 			b.bind(keymap, code, Binding{Key: key, Action: bd.Action, Unit: bd.Unit}, logger.Warn)
 		}
