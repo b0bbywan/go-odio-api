@@ -329,7 +329,7 @@ func TestCloseInterruptsReaders(t *testing.T) {
 func TestOnKey(t *testing.T) {
 	b := newBackend(t)
 	b.actions = &fakeActions{repeat: map[string]bool{"volume.up": true}}
-	b.keymap = b.buildKeymap(nil)
+	b.keymap = b.buildKeymap([]config.InputBinding{{Key: "KEY_BLUE", Action: "event"}})
 
 	next := Binding{Key: "KEY_NEXTSONG", Action: "player.next"}
 	volumeUp := Binding{Key: "KEY_VOLUMEUP", Action: "volume.up"}
@@ -345,6 +345,9 @@ func TestOnKey(t *testing.T) {
 		{name: "release", code: evdev.KEY_NEXTSONG, value: keyReleased, wantState: KeyReleased},
 		{name: "repeat of a one-shot action", code: evdev.KEY_NEXTSONG, value: keyRepeated},
 		{name: "repeat of a repeatable action", code: evdev.KEY_VOLUMEUP, value: keyRepeated, wantPress: &volumeUp},
+		{name: "event press", code: evdev.KEY_BLUE, value: keyPressed, wantState: KeyPressed},
+		{name: "event release", code: evdev.KEY_BLUE, value: keyReleased, wantState: KeyReleased},
+		{name: "event repeat", code: evdev.KEY_BLUE, value: keyRepeated},
 		{name: "unbound press", code: evdev.KEY_RED, value: keyPressed},
 		{name: "unbound release", code: evdev.KEY_RED, value: keyReleased},
 		{name: "unbound repeat", code: evdev.KEY_RED, value: keyRepeated},

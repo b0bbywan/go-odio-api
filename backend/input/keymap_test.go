@@ -106,6 +106,8 @@ func TestBuildKeymapUserBindings(t *testing.T) {
 		{Key: "KEY_PREVIOUSSONG", Action: "player.bogus"},
 		{Key: "KEY_POWER", Action: "power.poweroff"},
 		{Key: "KEY_GREEN", Action: "service.start"},
+		{Key: "KEY_BLUE", Action: "event"},
+		{Key: "KEY_FASTFORWARD", Action: "event"},
 	}))
 
 	want := map[evdev.EvCode]Binding{
@@ -116,8 +118,10 @@ func TestBuildKeymapUserBindings(t *testing.T) {
 		evdev.KEY_PLAY:         {Key: "KEY_PLAY", Action: "player.play"},
 		evdev.KEY_PAUSE:        {Key: "KEY_PAUSE", Action: "player.pause"},
 		evdev.KEY_STOPCD:       {Key: "KEY_STOPCD", Action: "player.stop"},
-		evdev.KEY_FASTFORWARD:  {Key: "KEY_FASTFORWARD", Action: "player.forward"},
 		evdev.KEY_REWIND:       {Key: "KEY_REWIND", Action: "player.rewind"},
+		// An event binding needs no resolvable action and replaces a default.
+		evdev.KEY_BLUE:        {Key: "KEY_BLUE", Action: "event"},
+		evdev.KEY_FASTFORWARD: {Key: "KEY_FASTFORWARD", Action: "event"},
 	}
 	if !reflect.DeepEqual(keymap, want) {
 		t.Errorf("keymap = %+v, want %+v", keymap, want)
