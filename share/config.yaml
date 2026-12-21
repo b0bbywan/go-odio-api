@@ -34,6 +34,10 @@ systemd:
     # Each entry may also be an object to attach a URL exposed in the API:
     # - name: mympd.service
     #   url: ":8080"
+    # A web app listening on a Unix socket is proxied at its url, /apps/<name>/:
+    # - name: mpd-discplayer.service
+    #   url: /apps/discplayer/
+    #   socket: /run/user/1000/mpd-discplayer.sock
 
 power:
   enabled: false
