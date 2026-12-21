@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func getDuration(key string, fallback time.Duration) time.Duration {
 // parseSystemdServices accepts viper's raw value for a service list and
 // supports two YAML shapes interchangeably within the same list:
 //   - bare string  →  SystemdService{Name: s}
-//   - object       →  SystemdService{Name: name, URL: url, Open: open}
+//   - object       →  SystemdService{Name: name, URL: url, Open: open, Proxy: proxy}
 //
 // A mapstructure DecodeHook routes both shapes to SystemdService in one pass;
 // the post-decode loop enforces what the hook can't: a non-empty Name, and a
@@ -84,6 +85,33 @@ func parseSystemdServices(raw any) ([]SystemdService, error) {
 		}
 	}
 	return services, nil
+}
+
+// The leading character keeps out "." and "..", which the mux would clean.
+var appURL = regexp.MustCompile(`^/apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/$`)
+
+// dropInvalidProxies clears the proxies that can't be served at their URL.
+// It takes every list at once: a URL is served by a single service.
+func dropInvalidProxies(lists ...[]SystemdService) {
+	owners := make(map[string]string)
+	for _, services := range lists {
+		for i, s := range services {
+			if s.Proxy == "" {
+				continue
+			}
+			if !appURL.MatchString(s.URL) {
+				logger.Warn("[config] %s: 'proxy' needs a 'url' like /apps/<name>/, not %q, ignored", s.Name, s.URL)
+				services[i].Proxy = ""
+				continue
+			}
+			if owner, taken := owners[s.URL]; taken {
+				logger.Warn("[config] %s: %s already serves %s, 'proxy' ignored", s.Name, owner, s.URL)
+				services[i].Proxy = ""
+				continue
+			}
+			owners[s.URL] = s.Name
+		}
+	}
 }
 
 var systemdServiceType = reflect.TypeOf(SystemdService{})

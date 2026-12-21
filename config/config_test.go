@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1692,5 +1693,67 @@ func TestNew_Login1RebootRequiredFiles(t *testing.T) {
 				t.Errorf("RebootRequiredPkgs = %q, want %q", cfg.Login1.RebootRequiredPkgs, tt.wantPkgs)
 			}
 		})
+	}
+}
+
+func TestDropInvalidProxies_URL(t *testing.T) {
+	tests := []struct {
+		url  string
+		kept bool
+	}{
+		{"/apps/discplayer/", true},
+		{"/apps/my-app_2.0/", true},
+		{"", false},
+		{":8019", false},
+		{"http://localhost/apps/discplayer/", false},
+		{"/discplayer/", false},
+		{"/apps/", false},
+		{"/apps/discplayer", false},
+		{"/apps/a/b/", false},
+		{"/apps/../", false},
+		{"/apps/./", false},
+		{"/apps/{name}/", false},
+		{"/apps/a b/", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			services := []SystemdService{{Name: "a.service", URL: tt.url, Proxy: "/run/a.sock"}}
+			dropInvalidProxies(services)
+
+			want := SystemdService{Name: "a.service", URL: tt.url}
+			if tt.kept {
+				want.Proxy = "/run/a.sock"
+			}
+			if services[0] != want {
+				t.Errorf("got %+v, want %+v", services[0], want)
+			}
+		})
+	}
+}
+
+func TestNew_ServiceProxies(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.system", []any{
+		map[string]any{"name": "a.service", "url": "/apps/a/", "proxy": "/run/a.sock"},
+	})
+	viper.Set("systemd.user", []any{
+		"mpd.service",
+		map[string]any{"name": "b.service", "url": "/apps/b/", "proxy": "/run/b.sock", "open": "panel"},
+		map[string]any{"name": "a2.service", "url": "/apps/a/", "proxy": "/run/a2.sock"},
+	})
+
+	cfg := mustNew(t, nil)
+
+	wantSystem := []SystemdService{{Name: "a.service", URL: "/apps/a/", Open: OpenTab, Proxy: "/run/a.sock"}}
+	if !slices.Equal(cfg.Systemd.SystemServices, wantSystem) {
+		t.Errorf("SystemServices = %+v, want %+v", cfg.Systemd.SystemServices, wantSystem)
+	}
+	wantUser := []SystemdService{
+		{Name: "mpd.service"},
+		{Name: "b.service", URL: "/apps/b/", Open: OpenPanel, Proxy: "/run/b.sock"},
+		{Name: "a2.service", URL: "/apps/a/", Open: OpenTab},
+	}
+	if !slices.Equal(cfg.Systemd.UserServices, wantUser) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, wantUser)
 	}
 }
