@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/b0bbywan/go-odio-api/backend"
 	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
@@ -10,6 +11,7 @@ import (
 	"github.com/b0bbywan/go-odio-api/backend/pulseaudio"
 	"github.com/b0bbywan/go-odio-api/backend/systemd"
 	"github.com/b0bbywan/go-odio-api/logger"
+	"github.com/b0bbywan/go-odio-api/proxy"
 	"github.com/b0bbywan/go-odio-api/ui"
 )
 
@@ -186,6 +188,10 @@ func (s *Server) registerSystemdRoutes(b *systemd.SystemdBackend) {
 		"POST /services/{scope}/{unit}/restart",
 		withService(b, b.RestartService),
 	)
+	for _, svc := range b.ProxiedServices() {
+		s.mux.Handle(svc.URL, proxy.Unix(strings.TrimSuffix(svc.URL, "/"), svc.Proxy))
+		logger.Info("[api] %s proxied at %s", svc.Name, svc.URL)
+	}
 }
 
 func (s *Server) registerMPRISRoutes(b *mpris.MPRISBackend) {
