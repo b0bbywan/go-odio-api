@@ -136,8 +136,8 @@ func TestCORSMiddlewarePreflight(t *testing.T) {
 	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Errorf("ACAO = %q, want *", got)
 	}
-	if got := w.Header().Get("Access-Control-Allow-Methods"); got == "" {
-		t.Error("Access-Control-Allow-Methods should be set on preflight")
+	if got := w.Header().Get("Access-Control-Allow-Methods"); got != "GET, POST, PUT, DELETE, OPTIONS" {
+		t.Errorf("Access-Control-Allow-Methods = %q", got)
 	}
 	if got := w.Header().Get("Access-Control-Allow-Headers"); got == "" {
 		t.Error("Access-Control-Allow-Headers should be set on preflight")
