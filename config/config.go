@@ -138,6 +138,9 @@ type SystemdService struct {
 	Name string
 	URL  string
 	Open OpenMode
+	// Socket is the Unix socket of the service's web app, proxied at URL, which
+	// is then /apps/<name>/.
+	Socket string
 	// Internal units are triggerable but hidden from the /services listing and
 	// service.updated events. Set programmatically (e.g. by the upgrade
 	// backend), never from user config.
@@ -469,6 +472,7 @@ func New(cfgFile *string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid systemd.user: %w", err)
 	}
+	dropUnservableSockets(sysServices, userServices)
 	syscfg := SystemdConfig{
 		Enabled:        viper.GetBool("systemd.enabled"),
 		SystemServices: sysServices,
