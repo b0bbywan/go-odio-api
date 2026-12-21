@@ -27,6 +27,15 @@ func Unix(prefix, socket string) http.Handler {
 				return dialer.DialContext(ctx, "unix", socket)
 			},
 		},
+		// api.cors.origins decides; a second Allow-Origin makes browsers reject the response.
+		ModifyResponse: func(resp *http.Response) error {
+			for k := range resp.Header {
+				if strings.HasPrefix(k, "Access-Control-") {
+					resp.Header.Del(k)
+				}
+			}
+			return nil
+		},
 	}
 	return http.StripPrefix(prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isCleanPath(r.URL.Path) {
