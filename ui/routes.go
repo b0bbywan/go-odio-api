@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/b0bbywan/go-odio-api/logger"
+	"github.com/b0bbywan/go-odio-api/proxy"
 )
 
 // RegisterRoutes registers all UI routes to the provided mux
@@ -25,7 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 		if _, err := os.Stat(h.adminSocket); err != nil {
 			logger.Warn("[ui] admin socket not reachable, link hidden until it is: %v", err)
 		}
-		mux.Handle(adminPrefix+"/", adminProxy(h.adminSocket))
+		mux.Handle(adminPrefix+"/", proxy.Unix(adminPrefix, h.adminSocket))
 	}
 
 	// Static assets with ETag support (embed.FS has no useful Last-Modified)
