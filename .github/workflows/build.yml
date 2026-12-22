@@ -164,7 +164,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
-    uses: b0bbywan/odio-ci/.github/workflows/release.yml@v1.2.0
+    uses: b0bbywan/odio-ci/.github/workflows/release.yml@v1.3.0
     with:
       artifact_pattern: '{binaries,packages}-${{ github.sha }}'
     secrets:
