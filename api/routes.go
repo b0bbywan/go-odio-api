@@ -94,10 +94,10 @@ func (s *Server) registerLogin1Routes(b *login1.Login1Backend) {
 	)
 }
 
-func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
+func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend, bt *bluetooth.BluetoothBackend) {
 	s.mux.HandleFunc(
 		"GET /audio",
-		AudioHandler(b),
+		AudioHandler(b, bt),
 	)
 	s.mux.HandleFunc(
 		"GET /audio/cookie",
@@ -162,7 +162,12 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 		s.mux.HandleFunc(
 			"GET /audio/multi_output",
 			JSONHandler(func(w http.ResponseWriter, r *http.Request) (any, error) {
-				return b.GetMultiOutput()
+				multi, err := b.GetMultiOutput()
+				if err != nil {
+					return nil, err
+				}
+				enrichMultiOutput(multi, deviceNames(bt))
+				return multi, nil
 			}),
 		)
 		s.mux.HandleFunc(

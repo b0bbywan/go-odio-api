@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
 	"github.com/b0bbywan/go-odio-api/backend/pulseaudio"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
-func AudioHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+func AudioHandler(pa *pulseaudio.PulseAudioBackend, bt *bluetooth.BluetoothBackend) http.HandlerFunc {
 	return JSONHandler(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		clients, err := pa.ListClients()
 		if err != nil {
@@ -34,6 +35,7 @@ func AudioHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
+			enrichMultiOutput(multi, deviceNames(bt))
 			resp["multi_output"] = multi
 		}
 		setCacheHeader(w, audioUpdatedAt(pa))
