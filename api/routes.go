@@ -189,7 +189,7 @@ func (s *Server) registerSystemdRoutes(b *systemd.SystemdBackend) {
 		withService(b, b.RestartService),
 	)
 	for _, svc := range b.ProxiedServices() {
-		s.mux.Handle(svc.URL, proxy.Unix(strings.TrimSuffix(svc.URL, "/"), svc.Proxy))
+		s.mux.Handle(svc.URL, proxy.New(strings.TrimSuffix(svc.URL, "/"), svc.Proxy))
 		logger.Info("[api] %s proxied at %s", svc.Name, svc.URL)
 	}
 }

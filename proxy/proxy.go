@@ -10,22 +10,27 @@ import (
 	"strings"
 )
 
-// Unix serves the app listening on socket under prefix, which has no trailing
-// slash; the app is expected to root its URLs at X-Forwarded-Prefix.
-func Unix(prefix, socket string) http.Handler {
+// New serves the app at target, a Unix socket or an http://host:port, under
+// prefix, which has no trailing slash. The app is expected to use relative URLs
+// or to root them at X-Forwarded-Prefix.
+func New(prefix, target string) http.Handler {
+	network, addr, host := "unix", target, "localhost"
+	if hostport, ok := strings.CutPrefix(target, "http://"); ok {
+		network, addr, host = "tcp", hostport, hostport
+	}
 	var dialer net.Dialer
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "http"
-			pr.Out.URL.Host = "localhost"
-			pr.Out.Host = "localhost"
+			pr.Out.URL.Host = host
+			pr.Out.Host = host
 			pr.SetXForwarded()
 			// Set, not add: Rewrite keeps a client's own X-Forwarded-Prefix.
 			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return dialer.DialContext(ctx, "unix", socket)
+				return dialer.DialContext(ctx, network, addr)
 			},
 		},
 		// api.cors.origins decides; a second Allow-Origin makes browsers reject the response.
