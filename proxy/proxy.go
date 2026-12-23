@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -34,6 +35,7 @@ func Unix(prefix, socket string) http.Handler {
 					resp.Header.Del(k)
 				}
 			}
+			prefixLocation(resp, prefix)
 			return nil
 		},
 	}
@@ -44,6 +46,23 @@ func Unix(prefix, socket string) http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	}))
+}
+
+// prefixLocation keeps under prefix the redirects of an app that ignores
+// X-Forwarded-Prefix.
+func prefixLocation(resp *http.Response, prefix string) {
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || !strings.HasPrefix(loc.Path, "/") {
+		return
+	}
+	if loc.Host != "" && loc.Host != resp.Request.Host {
+		return
+	}
+	loc.Scheme, loc.Host = "", ""
+	if loc.Path != prefix && !strings.HasPrefix(loc.Path, prefix+"/") {
+		loc = &url.URL{Path: prefix + loc.Path, RawPath: prefix + loc.EscapedPath(), RawQuery: loc.RawQuery, Fragment: loc.Fragment}
+	}
+	resp.Header.Set("Location", loc.String())
 }
 
 // isCleanPath rejects what the mux lets through encoded, like %2e%2e or %2f%2f.
