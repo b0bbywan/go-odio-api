@@ -225,7 +225,6 @@ var processingMeta = map[string]struct{ label, icon string }{
 	"mono":              {"Mono downmix", "mono"},
 	"network_sink":      {"Network audio sink", "share"},
 	"zeroconf_discover": {"Discover network sinks", "radio"},
-	"multi_output":      {"Play on several outputs", "speaker-group"},
 }
 
 func (f ProcessingFeature) Label() string {
@@ -344,6 +343,39 @@ type TrackView struct {
 	Current bool // matches the player's mpris:trackid
 }
 
+// MultiOutputMember mirrors the API's group membership: one checked output
+// and its delay in milliseconds.
+type MultiOutputMember struct {
+	Sink        string `json:"sink"`
+	DelayMs     int    `json:"delay_ms"`
+	Description string `json:"description,omitempty"`
+}
+
+// MultiOutputRow is one output's line in the group panel: every existing
+// output, plus every checked output that is away — grey, but still checked.
+type MultiOutputRow struct {
+	Sink      string
+	Label     string
+	DelayMs   int
+	Checked   bool
+	Available bool
+	Volume    float64
+	Muted     bool
+}
+
+// MultiOutputView is the group panel: its sink and the rows to render.
+type MultiOutputView struct {
+	Sink  string
+	Rows  []MultiOutputRow
+	Count int // checked outputs, for the summary
+}
+
+// multiOutputPayload is the API's multi_output object from GET /audio.
+type multiOutputPayload struct {
+	Sink    string              `json:"sink"`
+	Outputs []MultiOutputMember `json:"outputs"`
+}
+
 // AudioView holds the combined audio state from GET /audio
 type AudioView struct {
 	Kind        string       // "pulseaudio" or "pipewire"
@@ -351,6 +383,7 @@ type AudioView struct {
 	Clients     []AudioClient
 	Outputs     []AudioOutput
 	Processing  []ProcessingFeature // nil when odio manages no processing
+	MultiOutput *MultiOutputView    // the always-on group
 }
 
 // ServiceView is a view-optimized version of Service for templates

@@ -9,14 +9,13 @@ import (
 )
 
 // processingCfg is mono and the network sink enabled and on at boot, the
-// network sink on the default port with the derived acl, and the multi-output
-// group present but off.
+// network sink on the default port with the derived acl. The Multi Output
+// group is built from membership, not config: see newMultiProcessing.
 func processingCfg() *config.ProcessingConfig {
 	return &config.ProcessingConfig{
 		Mono:             &config.MonoConfig{Enabled: true, OnBoot: true},
 		NetworkSink:      &config.NetworkSinkConfig{Enabled: true, OnBoot: true, Port: 4713, ACL: true},
 		ZeroconfDiscover: &config.ZeroconfDiscoverConfig{},
-		MultiOutput:      &config.MultiOutputConfig{},
 	}
 }
 
@@ -24,16 +23,18 @@ func TestBuildFeatures_OnlyEnabled(t *testing.T) {
 	cfg := processingCfg()
 	cfg.Mono.Enabled = false
 
-	got := buildFeatures(cfg, ServerPulse, nil)
-	if len(got) != 1 || got[0].name != featureNetworkSink {
-		t.Errorf("buildFeatures = %+v, want the network sink alone", got)
+	got := buildFeatures(cfg, ServerPulse, nil, nil)
+	if len(got) != 2 || got[0].name != featureNetworkSink || got[1].name != featureMultiOutput {
+		t.Errorf("buildFeatures = %+v, want the network sink and the always-on group", got)
 	}
 
+	// Toggles off, the group stays: it is an output, not a toggle.
 	cfg.NetworkSink.Enabled = false
-	if got := buildFeatures(cfg, ServerPulse, nil); got != nil {
-		t.Errorf("buildFeatures = %+v, want nil", got)
+	got = buildFeatures(cfg, ServerPulse, nil, nil)
+	if len(got) != 1 || got[0].name != featureMultiOutput {
+		t.Errorf("buildFeatures = %+v, want the group alone", got)
 	}
-	if got := buildFeatures(nil, ServerPulse, nil); got != nil {
+	if got := buildFeatures(nil, ServerPulse, nil, nil); got != nil {
 		t.Errorf("buildFeatures(nil) = %+v, want nil", got)
 	}
 }
@@ -42,7 +43,7 @@ func TestBuildFeatures_Mono(t *testing.T) {
 	cfg := processingCfg()
 	cfg.Mono.OnBoot = false
 
-	got := buildFeatures(cfg, ServerPulse, nil)[0]
+	got := buildFeatures(cfg, ServerPulse, nil, nil)[0]
 
 	want := feature{
 		name:   featureMono,
@@ -137,7 +138,7 @@ func TestBuildFeatures_NetworkSink(t *testing.T) {
 				tt.edit(cfg.NetworkSink)
 			}
 
-			got := buildFeatures(cfg, tt.kind, hostAddrs(t, tt.addrs...))[1]
+			got := buildFeatures(cfg, tt.kind, hostAddrs(t, tt.addrs...), nil)[1]
 
 			want := feature{
 				name:   featureNetworkSink,
@@ -159,7 +160,7 @@ func TestBuildFeatures_ZeroconfDiscover(t *testing.T) {
 	cfg := processingCfg()
 	cfg.ZeroconfDiscover = &config.ZeroconfDiscoverConfig{Enabled: true, OnBoot: true}
 
-	got := buildFeatures(cfg, ServerPulse, nil)[2]
+	got := buildFeatures(cfg, ServerPulse, nil, nil)[2]
 
 	want := feature{
 		name:    featureZeroconfDiscover,
@@ -172,18 +173,13 @@ func TestBuildFeatures_ZeroconfDiscover(t *testing.T) {
 }
 
 func TestBuildFeatures_MultiOutput(t *testing.T) {
-	cfg := processingCfg()
-	cfg.MultiOutput = &config.MultiOutputConfig{
-		Enabled: true,
-		OnBoot:  true,
-		Outputs: []config.MultiOutputSink{
-			{Sink: "snapin", DelayMs: 0},
-			{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
-			{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
-		},
+	members := []MultiOutputMember{
+		{Sink: "snapin", DelayMs: 0},
+		{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
+		{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
 	}
 
-	got := buildFeatures(cfg, ServerPulse, nil)
+	got := buildFeatures(processingCfg(), ServerPulse, nil, members)
 	i := slices.IndexFunc(got, func(f feature) bool { return f.name == featureMultiOutput })
 	if i < 0 {
 		t.Fatal("multi output feature not built")
@@ -191,8 +187,8 @@ func TestBuildFeatures_MultiOutput(t *testing.T) {
 	gotOne := got[i]
 
 	want := feature{
-		name:   featureMultiOutput,
-		onBoot: true,
+		name:     featureMultiOutput,
+		alwaysOn: true,
 		modules: []moduleSpec{
 			{
 				name: "module-null-sink",

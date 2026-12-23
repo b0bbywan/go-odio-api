@@ -158,6 +158,27 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 			"POST /audio/processing/{feature}/disable",
 			withProcessing(b.DisableProcessing),
 		)
+		// The Multi Output group: always there, membership by output.
+		s.mux.HandleFunc(
+			"GET /audio/multi_output",
+			JSONHandler(func(w http.ResponseWriter, r *http.Request) (any, error) {
+				return b.GetMultiOutput()
+			}),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/enable",
+			MultiOutputEnableHandler(b),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/disable",
+			withOutput(b, func(w http.ResponseWriter, r *http.Request, output string) {
+				handleAudioError(w, b.DisableMultiOutput(output))
+			}),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/delay",
+			MultiOutputDelayHandler(b),
+		)
 	}
 }
 

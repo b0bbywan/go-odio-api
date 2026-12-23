@@ -74,3 +74,22 @@ type AudioClient struct {
 	Host    string            `json:"host,omitempty"`
 	Props   map[string]string `json:"props,omitempty"`
 }
+
+// MultiOutputMember is one output of the Multi Output group: the sink to
+// reach, how long the signal is held back for it (the delay compensates the
+// output's own latency, so the fastest output needs the most), and the label
+// captured when it joined — kept so an output that is away keeps showing its
+// name instead of a bare sink id.
+type MultiOutputMember struct {
+	Sink        string `json:"sink"`
+	DelayMs     int    `json:"delay_ms"`
+	Description string `json:"description,omitempty"`
+}
+
+// MultiOutputInfo is the group as the API serves it: the virtual sink the
+// sources play to, and the outputs checked into it. Membership is remembered
+// across restarts; an output that disconnects stays a member until unchecked.
+type MultiOutputInfo struct {
+	Sink    string              `json:"sink"`
+	Outputs []MultiOutputMember `json:"outputs"`
+}

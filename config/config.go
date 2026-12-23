@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -96,9 +95,9 @@ type ProcessingConfig struct {
 	Mono             *MonoConfig
 	NetworkSink      *NetworkSinkConfig
 	ZeroconfDiscover *ZeroconfDiscoverConfig
-	MultiOutput      *MultiOutputConfig
 	// The modules odio loaded, in the runtime dir so that it goes with the
-	// session.
+	// session. It also carries the Multi Output group's membership, which has
+	// no config of its own: the group itself is always there.
 	LedgerFile string
 }
 
@@ -123,25 +122,6 @@ type NetworkSinkConfig struct {
 type ZeroconfDiscoverConfig struct {
 	Enabled bool
 	OnBoot  bool
-}
-
-// MultiOutputConfig plays every listed output at once: the sources play to a
-// virtual sink odio forwards to each output through its own loopback, held
-// back by DelayMs so that the faster outputs wait for the slower ones. An
-// output that is away, a Bluetooth sink that disconnected, is simply missing
-// until it comes back.
-type MultiOutputConfig struct {
-	Enabled bool
-	OnBoot  bool
-	Outputs []MultiOutputSink
-}
-
-// MultiOutputSink is one output of the group: the sink to play on, and how
-// much longer the signal is held back for it. The delay compensates the
-// output's own latency, so the fastest output needs the most.
-type MultiOutputSink struct {
-	Sink    string
-	DelayMs int
 }
 
 // OpenMode is where the dashboard opens a service's URL: `open: tab | panel |
@@ -454,14 +434,6 @@ func New(cfgFile *string) (*Config, error) {
 	if err := validateACL(extraACL); err != nil {
 		return nil, fmt.Errorf("invalid pulseaudio.processing.networkSink.extraAcl: %w", err)
 	}
-	multiOutputEnabled := viper.GetBool("pulseaudio.processing.multiOutput.enabled")
-	multiOutput, err := parseMultiOutput(viper.Get("pulseaudio.processing.multiOutput.outputs"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid pulseaudio.processing.multiOutput.outputs: %w", err)
-	}
-	if multiOutputEnabled && len(multiOutput) == 0 {
-		return nil, errors.New("pulseaudio.processing.multiOutput.enabled without any output")
-	}
 	processingcfg := ProcessingConfig{
 		Mono: &MonoConfig{
 			Enabled: viper.GetBool("pulseaudio.processing.mono.enabled"),
@@ -478,11 +450,6 @@ func New(cfgFile *string) (*Config, error) {
 		ZeroconfDiscover: &ZeroconfDiscoverConfig{
 			Enabled: viper.GetBool("pulseaudio.processing.zeroconfDiscover.enabled"),
 			OnBoot:  viper.GetBool("pulseaudio.processing.zeroconfDiscover.onBoot"),
-		},
-		MultiOutput: &MultiOutputConfig{
-			Enabled: multiOutputEnabled,
-			OnBoot:  viper.GetBool("pulseaudio.processing.multiOutput.onBoot"),
-			Outputs: multiOutput,
 		},
 		LedgerFile: filepath.Join(xdgRuntimeDir, "odio-api", "processing.json"),
 	}

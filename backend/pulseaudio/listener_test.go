@@ -50,7 +50,7 @@ func TestSinkEvent_ReconcilesProcessing(t *testing.T) {
 	srv.failLoad = map[string]error{loopModule: errors.New("no such entity")}
 	pa := &PulseAudioBackend{events: make(chan events.Event, 4), kind: ServerPulse}
 	pa.outputCache.Store([]AudioOutput{{Name: analogSinkName}, {Name: hwSink, Default: true}})
-	pa.processing = newProcessing(multiCfg(t), srv)
+	pa.processing = newMultiProcessing(t, srv)
 	reconcile(t, pa.processing, ServerPulse)
 	assertStatus(t, pa.processing, featureMultiOutput, active)
 	srv.failLoad = nil
@@ -61,6 +61,7 @@ func TestSinkEvent_ReconcilesProcessing(t *testing.T) {
 	l.handle(ev)
 
 	assertCalls(t, srv,
+		"load "+loopModule+" "+multiLoopArgs("snapin", "1"),
 		"load "+loopModule+" "+multiLoopArgs(analogSinkName, "150"),
 		"load "+loopModule+" "+multiLoopArgs(btSinkName, "100"),
 	)
@@ -72,7 +73,7 @@ func TestSinkEvent_NoChangeNoEvent(t *testing.T) {
 	srv := newFakeServer(hwSink)
 	pa := &PulseAudioBackend{events: make(chan events.Event, 1), kind: ServerPulse}
 	pa.outputCache.Store([]AudioOutput{{Name: multiSink, Default: true}})
-	pa.processing = newProcessing(multiCfg(t), srv)
+	pa.processing = newMultiProcessing(t, srv)
 	reconcile(t, pa.processing, ServerPulse)
 	srv.calls = nil
 	l := &Listener{backend: pa}

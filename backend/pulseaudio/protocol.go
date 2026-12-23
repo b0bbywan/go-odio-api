@@ -129,6 +129,16 @@ func (pa *PulseAudioBackend) unloadModule(index uint32) error {
 	return pa.request(&proto.UnloadModule{ModuleIndex: index}, nil)
 }
 
+// moveSinkInput moves a stream to the named sink; DeviceIndex stays
+// Undefined, the name being what the server resolves — as pactl does.
+func (pa *PulseAudioBackend) moveSinkInput(index uint32, sink string) error {
+	return pa.request(&proto.MoveSinkInput{
+		SinkInputIndex: index,
+		DeviceIndex:    proto.Undefined,
+		DeviceName:     sink,
+	}, nil)
+}
+
 // volumeOf reports the first channel's volume as a fraction of normal volume,
 // rounded to two decimals.
 func volumeOf(cv proto.ChannelVolumes) float32 {

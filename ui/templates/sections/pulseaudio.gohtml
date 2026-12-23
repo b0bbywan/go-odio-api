@@ -48,6 +48,42 @@
 		{{ template "volume-slider" (dict "Target" "" "Type" "audio-server" "Volume" .DefaultSink.Volume "Muted" .DefaultSink.Muted "ShowMute" true "Title" "Master volume") }}
 	</div>
 
+	{{/* The group, as a spoiler like the Bluetooth device list: check an
+	     output in or out; one that is away stays checked, grey, and keeps
+	     playing the moment it returns. Open by default while it is the
+	     default sink — afterwards the user owns the state. */}}
+	{{ if .MultiOutput }}
+	<details id="multi-output-members" class="player-card mb-4"
+		{{ if and .DefaultSink (eq .DefaultSink.Name .MultiOutput.Sink) }} open{{ end }}>
+		<summary class="player-summary justify-between">
+			<span class="text-sm flex items-center gap-2">{{ template "icon-speaker-group" }} Multi Output ({{ .MultiOutput.Count }})</span>
+			<span class="player-toggle text-xs">▾</span>
+		</summary>
+		<ul class="space-y-1 max-h-64 overflow-y-auto">
+			{{ range .MultiOutput.Rows }}
+			<li class="flex items-center gap-2 py-1{{ if not .Available }} opacity-60{{ end }}">
+				<input type="checkbox" class="accent-lime-400 cursor-pointer" {{ if .Checked }}checked{{ end }}
+					title="{{ .Sink }}"
+					{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/disable"
+					{{ else }}hx-post="/audio/multi_output/{{ .Sink }}/enable"
+						hx-vals='js:{delay_ms: parseInt(this.parentElement.querySelector("input[type=number]").value) || 0}'{{ end }}
+					hx-swap="none">
+				<span class="truncate text-sm flex-1{{ if not .Available }} text-zinc-500{{ end }}" title="{{ .Sink }}">{{ .Label }}</span>
+				{{ if .Available }}
+				{{ template "volume-slider" (dict "Target" .Sink "Type" "audio-output" "Volume" .Volume "Muted" .Muted "Title" (printf "%s volume" .Label)) }}
+				{{ end }}
+				<input type="number" min="0" max="1000" step="1" value="{{ .DelayMs }}"
+					class="w-16 bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-right"
+					title="Delay for this output, in milliseconds"
+					{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/delay"
+						hx-vals='js:{delay_ms: parseInt(this.value) || 0}' hx-trigger="change" hx-swap="none"{{ end }}>
+				<span class="text-xs text-subtle">ms</span>
+			</li>
+			{{ end }}
+		</ul>
+	</details>
+	{{ end }}
+
 	<!-- Audio clients -->
 	{{ if .Clients }}
 	<div class="space-y-2">

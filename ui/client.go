@@ -195,15 +195,28 @@ func playerDisplayName(p Player) string {
 	return name
 }
 
+// multiOutputLabel is how the group's sink is shown: the sink's own
+// description stays free of trouble for proplist, the display name does not.
+const multiOutputLabel = "Multi Output"
+
 func (c *APIClient) GetAudio() (*AudioView, error) {
 	var raw struct {
-		Kind       string              `json:"kind"`
-		Clients    []AudioClient       `json:"clients"`
-		Outputs    []AudioOutput       `json:"outputs"`
-		Processing []ProcessingFeature `json:"processing"`
+		Kind        string              `json:"kind"`
+		Clients     []AudioClient       `json:"clients"`
+		Outputs     []AudioOutput       `json:"outputs"`
+		Processing  []ProcessingFeature `json:"processing"`
+		MultiOutput *multiOutputPayload `json:"multi_output"`
 	}
 	if err := c.get("/audio", &raw); err != nil {
 		return nil, err
+	}
+	// The group's sink is labelled for people, not for proplist.
+	if raw.MultiOutput != nil {
+		for i := range raw.Outputs {
+			if raw.Outputs[i].Name == raw.MultiOutput.Sink {
+				raw.Outputs[i].Description = multiOutputLabel
+			}
+		}
 	}
 	// Corked streams are idle and hidden, unless muted: those must stay
 	// reachable so the user can unmute them.
@@ -214,10 +227,11 @@ func (c *APIClient) GetAudio() (*AudioView, error) {
 		}
 	}
 	data := &AudioView{
-		Kind:       raw.Kind,
-		Clients:    clients,
-		Outputs:    raw.Outputs,
-		Processing: raw.Processing,
+		Kind:        raw.Kind,
+		Clients:     clients,
+		Outputs:     raw.Outputs,
+		Processing:  raw.Processing,
+		MultiOutput: convertMultiOutput(raw.MultiOutput, raw.Outputs),
 	}
 	for i := range raw.Outputs {
 		if raw.Outputs[i].Default {
@@ -226,6 +240,65 @@ func (c *APIClient) GetAudio() (*AudioView, error) {
 		}
 	}
 	return data, nil
+}
+
+// convertMultiOutput lays the group out as rows: every output that exists,
+// then every checked output that is away — still checked, grey, keeping the
+// label it joined with.
+func convertMultiOutput(raw *multiOutputPayload, outputs []AudioOutput) *MultiOutputView {
+	if raw == nil {
+		return nil
+	}
+	view := &MultiOutputView{Sink: raw.Sink, Count: len(raw.Outputs)}
+	members := make(map[string]MultiOutputMember, len(raw.Outputs))
+	for _, m := range raw.Outputs {
+		members[m.Sink] = m
+	}
+	seen := make(map[string]bool, len(raw.Outputs))
+	for _, o := range outputs {
+		if o.Name == raw.Sink {
+			continue
+		}
+		m, checked := members[o.Name]
+		seen[o.Name] = true
+		view.Rows = append(view.Rows, MultiOutputRow{
+			Sink:      o.Name,
+			Label:     outputLabel(o),
+			DelayMs:   m.DelayMs,
+			Checked:   checked,
+			Available: true,
+			Volume:    o.Volume,
+			Muted:     o.Muted,
+		})
+	}
+	for _, m := range raw.Outputs {
+		if seen[m.Sink] {
+			continue
+		}
+		label := m.Description
+		if label == "" {
+			label = m.Sink
+		}
+		view.Rows = append(view.Rows, MultiOutputRow{
+			Sink:      m.Sink,
+			Label:     label,
+			DelayMs:   m.DelayMs,
+			Checked:   true,
+			Available: false,
+		})
+	}
+	return view
+}
+
+// outputLabel is the name a person recognises: description, nick, then sink id.
+func outputLabel(o AudioOutput) string {
+	if o.Description != "" {
+		return o.Description
+	}
+	if o.Nick != "" {
+		return o.Nick
+	}
+	return o.Name
 }
 
 func (c *APIClient) GetBluetoothStatus() (*BluetoothView, error) {

@@ -51,10 +51,10 @@ type processing struct {
 	state    cache.Value[[]ProcessingFeature] // in features order
 }
 
-// newProcessing is nil when no feature is enabled.
+// newProcessing is nil only without a config; the Multi Output group it
+// always manages makes the processing layer itself always present.
 func newProcessing(cfg *config.ProcessingConfig, srv moduleServer) *processing {
-	if cfg == nil || !cfg.Mono.Enabled && !cfg.NetworkSink.Enabled && !cfg.ZeroconfDiscover.Enabled &&
-		(cfg.MultiOutput == nil || !cfg.MultiOutput.Enabled) {
+	if cfg == nil {
 		return nil
 	}
 	return &processing{srv: srv, cfg: cfg, ledger: openLedger(cfg.LedgerFile)}
@@ -68,7 +68,7 @@ func (p *processing) reconcile(kind AudioServerKind, defaultSink string, addrs [
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	changed, err := p.reconcileLocked(buildFeatures(p.cfg, kind, addrs), defaultSink)
+	changed, err := p.reconcileLocked(buildFeatures(p.cfg, kind, addrs, p.multiMembersLocked()), defaultSink)
 	if err != nil {
 		logger.Warn("[pulseaudio] processing: listing modules: %v", err)
 	}
@@ -76,12 +76,16 @@ func (p *processing) reconcile(kind AudioServerKind, defaultSink string, addrs [
 }
 
 // set turns name on or off, reconciles and returns the features whose state
-// changed; it fails if name ends in error.
+// changed; it fails if name ends in error. The always-on group has no toggle:
+// its membership changes through setMultiOutput instead.
 func (p *processing) set(name featureName, enabled bool, kind AudioServerKind, defaultSink string, addrs []net.Addr) ([]ProcessingFeature, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	features := buildFeatures(p.cfg, kind, addrs)
+	if name == featureMultiOutput {
+		return nil, &NotFoundError{Resource: "processing feature", Name: string(name)}
+	}
+	features := buildFeatures(p.cfg, kind, addrs, p.multiMembersLocked())
 	if !slices.ContainsFunc(features, func(f feature) bool { return f.name == name }) {
 		return nil, &NotFoundError{Resource: "processing feature", Name: string(name)}
 	}
@@ -96,6 +100,49 @@ func (p *processing) set(name featureName, enabled bool, kind AudioServerKind, d
 
 	for _, st := range p.state.Load() {
 		if st.Name == name && st.State == stateError {
+			return changed, errors.New(st.Error)
+		}
+	}
+	return changed, nil
+}
+
+// multiMembersLocked is the group's membership; p.mu is held.
+func (p *processing) multiMembersLocked() []MultiOutputMember {
+	if e, ok := p.ledger.features[featureMultiOutput]; ok {
+		return e.Members
+	}
+	return nil
+}
+
+// multiMembers is the group's membership: the outputs checked into it,
+// remembered across restarts.
+func (p *processing) multiMembers() []MultiOutputMember {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.multiMembersLocked()
+}
+
+// setMultiOutput replaces the group's membership and reconciles: the
+// loopbacks of outputs that joined load, the ones that left unload. It fails
+// when the membership is invalid or the group ends in error.
+func (p *processing) setMultiOutput(members []MultiOutputMember, kind AudioServerKind, defaultSink string, addrs []net.Addr) ([]ProcessingFeature, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if err := validateMultiOutput(members); err != nil {
+		return nil, err
+	}
+	// Saved before the reconcile: the membership is what the user chose, kept
+	// even when the server cannot be reached this round.
+	p.ledger.entry(featureMultiOutput, true).Members = members
+	p.ledger.save()
+
+	changed, err := p.reconcileLocked(buildFeatures(p.cfg, kind, addrs, p.multiMembersLocked()), defaultSink)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range p.state.Load() {
+		if st.Name == featureMultiOutput && st.State == stateError {
 			return changed, errors.New(st.Error)
 		}
 	}
@@ -137,7 +184,9 @@ func (p *processing) dropOrphans(features []feature, defaultSink string) {
 }
 
 func (p *processing) reconcileFeature(f feature, defaultSink string) ProcessingFeature {
-	want := p.ledger.wanted(f.name, f.onBoot)
+	// An always-on feature is wanted whatever any recorded toggle says: it
+	// is infrastructure, loaded again rather than reported as turned off.
+	want := f.alwaysOn || p.ledger.wanted(f.name, f.onBoot)
 	switch {
 	case f.err != nil && want:
 		logger.Error("[pulseaudio] %s: %v", f.name, f.err)
@@ -171,6 +220,11 @@ func (p *processing) refresh() []ProcessingFeature {
 
 	next := slices.Clone(p.state.Load())
 	for i, f := range p.features {
+		// An always-on feature is not turned off by an external unload: the
+		// reconcile that follows this refresh loads it again.
+		if f.alwaysOn {
+			continue
+		}
 		if next[i].State == stateActive && !f.present(p.ledger.modules(f.name)) {
 			logger.Info("[pulseaudio] %s unloaded by someone else, turned off", f.name)
 			p.ledger.features[f.name].Loaded = false

@@ -27,3 +27,13 @@ type DisabledError struct {
 func (e *DisabledError) Error() string {
 	return e.Feature + " is disabled"
 }
+
+// ValidationError reports input the backend rejected: bad request material
+// rather than a server fault.
+type ValidationError struct {
+	Message string
+}
+
+func (e *ValidationError) Error() string {
+	return e.Message
+}

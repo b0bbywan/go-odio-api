@@ -112,9 +112,14 @@ func (l *Listener) handle(ev proto.SubscribeEvent) {
 
 	case proto.EventServer:
 		l.refreshOutputs()
+		// The default changed, and PulseAudio does not move streams with it:
+		// the group's routing needs re-pinning.
+		l.backend.reconcileProcessing()
 
 	case proto.EventModule:
-		l.backend.notifyProcessing(l.backend.processing.refresh())
+		// Externally unloaded modules turn the toggleable features off; the
+		// reconcile that follows reloads the always-on group.
+		l.backend.refreshProcessing()
 	}
 }
 
