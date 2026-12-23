@@ -47,6 +47,7 @@ type processing struct {
 	srv      moduleServer
 	cfg      *config.ProcessingConfig
 	ledger   *ledger
+	multi    []MultiOutputMember              // group membership, from MultiStateFile
 	features []feature                        // as last reconciled
 	state    cache.Value[[]ProcessingFeature] // in features order
 }
@@ -57,7 +58,12 @@ func newProcessing(cfg *config.ProcessingConfig, srv moduleServer) *processing {
 	if cfg == nil {
 		return nil
 	}
-	return &processing{srv: srv, cfg: cfg, ledger: openLedger(cfg.LedgerFile)}
+	return &processing{
+		srv:    srv,
+		cfg:    cfg,
+		ledger: openLedger(cfg.LedgerFile),
+		multi:  openMultiState(cfg.MultiStateFile),
+	}
 }
 
 // reconcile brings the server in line with the wanted features and returns
@@ -108,10 +114,7 @@ func (p *processing) set(name featureName, enabled bool, kind AudioServerKind, d
 
 // multiMembersLocked is the group's membership; p.mu is held.
 func (p *processing) multiMembersLocked() []MultiOutputMember {
-	if e, ok := p.ledger.features[featureMultiOutput]; ok {
-		return e.Members
-	}
-	return nil
+	return p.multi
 }
 
 // multiMembers is the group's membership: the outputs checked into it,
@@ -133,9 +136,10 @@ func (p *processing) setMultiOutput(members []MultiOutputMember, kind AudioServe
 		return nil, err
 	}
 	// Saved before the reconcile: the membership is what the user chose, kept
-	// even when the server cannot be reached this round.
-	p.ledger.entry(featureMultiOutput, true).Members = members
-	p.ledger.save()
+	// even when the server cannot be reached this round — and in the state
+	// dir, so a reboot finds the group as it was left.
+	p.multi = slices.Clone(members)
+	saveMultiState(p.cfg.MultiStateFile, p.multi)
 
 	changed, err := p.reconcileLocked(buildFeatures(p.cfg, kind, addrs, p.multiMembersLocked()), defaultSink)
 	if err != nil {

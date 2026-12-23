@@ -10,6 +10,7 @@ import (
 func TestNew_ProcessingDefaults(t *testing.T) {
 	isolate(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	t.Setenv("XDG_STATE_HOME", "/var/lib/xdg-state")
 
 	cfg := mustNew(t, nil)
 
@@ -18,6 +19,8 @@ func TestNew_ProcessingDefaults(t *testing.T) {
 		NetworkSink:      &NetworkSinkConfig{Port: 4713, ACL: true},
 		ZeroconfDiscover: &ZeroconfDiscoverConfig{},
 		LedgerFile:       "/run/user/1000/odio-api/processing.json",
+		// the group's membership is user state, not session debris
+		MultiStateFile: "/var/lib/xdg-state/odio-api/multi-output.json",
 	}
 	if !reflect.DeepEqual(cfg.Pulseaudio.Processing, want) {
 		t.Errorf("Processing = %+v, want %+v", cfg.Pulseaudio.Processing, want)
@@ -27,6 +30,7 @@ func TestNew_ProcessingDefaults(t *testing.T) {
 func TestNew_ProcessingFromConfigFile(t *testing.T) {
 	isolate(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	t.Setenv("XDG_STATE_HOME", "/var/lib/xdg-state")
 
 	configFile := t.TempDir() + "/config.yaml"
 	writeFile(t, configFile, `
@@ -58,6 +62,7 @@ pulseaudio:
 		},
 		ZeroconfDiscover: &ZeroconfDiscoverConfig{Enabled: true, OnBoot: true},
 		LedgerFile:       "/run/user/1000/odio-api/processing.json",
+		MultiStateFile:   "/var/lib/xdg-state/odio-api/multi-output.json",
 	}
 	if !reflect.DeepEqual(cfg.Pulseaudio.Processing, want) {
 		t.Errorf("Processing = %+v, want %+v", cfg.Pulseaudio.Processing, want)

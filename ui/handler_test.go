@@ -1012,6 +1012,26 @@ func TestMultiOutputTemplate(t *testing.T) {
 	if n := strings.Count(out, "opacity-60"); n != 1 {
 		t.Errorf("%d dimmed rows, want only the away output; out:\n%s", n, out)
 	}
+	// Every post that can carry a body must declare json-enc: the server
+	// answers 415 to anything but application/json.
+	const marker = `hx-post="/audio/multi_output/`
+	posts := 0
+	for from := 0; ; {
+		i := strings.Index(out[from:], marker)
+		if i < 0 {
+			break
+		}
+		at := from + i
+		from = at + len(marker)
+		posts++
+		tagStart := strings.LastIndex(out[:at], ">") + 1
+		if !strings.Contains(out[tagStart:at], `hx-ext="json-enc"`) {
+			t.Errorf("multi_output post without json-enc: %s", out[tagStart:strings.Index(out[at:], " ")+at])
+		}
+	}
+	if posts == 0 {
+		t.Error("no multi_output posts rendered")
+	}
 	// an unchecked output only carries its delay into the check: no steppers,
 	// no delay posts
 	unchecked := out[strings.Index(out, `title="hdmi_out"`):]

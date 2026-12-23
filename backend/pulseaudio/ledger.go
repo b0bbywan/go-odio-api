@@ -23,12 +23,10 @@ type ledger struct {
 }
 
 // ledgerEntry is a feature's modules and its last wanted state, restored when
-// the server restarts. Members is the Multi Output group's membership: the
-// outputs checked into it, remembered until unchecked.
+// the server restarts.
 type ledgerEntry struct {
-	Loaded  bool                `json:"loaded"`
-	Modules []record            `json:"modules,omitempty"`
-	Members []MultiOutputMember `json:"members,omitempty"`
+	Loaded  bool     `json:"loaded"`
+	Modules []record `json:"modules,omitempty"`
 }
 
 type record struct {

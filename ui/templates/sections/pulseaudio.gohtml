@@ -64,6 +64,7 @@
 			<li class="flex items-center gap-2 py-1{{ if not .Available }} opacity-60{{ end }}">
 				<input type="checkbox" class="accent-lime-400 cursor-pointer" {{ if .Checked }}checked{{ end }}
 					title="{{ .Sink }}"
+					hx-ext="json-enc"
 					{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/disable"
 					{{ else }}hx-post="/audio/multi_output/{{ .Sink }}/enable"
 						hx-vals='js:{delay_ms: parseInt(this.parentElement.querySelector("input[type=number]").value) || 0}'{{ end }}
@@ -77,6 +78,7 @@
 				<div class="flex items-center gap-1">
 					{{ if .Checked }}
 					<button type="button" class="btn text-xs px-1.5 leading-none" title="5 ms less"
+						hx-ext="json-enc"
 						hx-post="/audio/multi_output/{{ .Sink }}/delay"
 						hx-vals='js:{delay_ms: Math.max(0, Math.min(1000, (parseInt(this.parentElement.querySelector("input").value) || 0) - 5))}'
 						hx-swap="none">−</button>
@@ -84,10 +86,12 @@
 					<input type="number" min="0" max="1000" step="5" value="{{ .DelayMs }}"
 						class="w-14 bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-right [-webkit-appearance:textfield] [appearance:textfield]"
 						title="Delay for this output, in milliseconds"
-						{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/delay"
+						{{ if .Checked }}hx-ext="json-enc"
+							hx-post="/audio/multi_output/{{ .Sink }}/delay"
 							hx-vals='js:{delay_ms: parseInt(this.value) || 0}' hx-trigger="change" hx-swap="none"{{ end }}>
 					{{ if .Checked }}
 					<button type="button" class="btn text-xs px-1.5 leading-none" title="5 ms more"
+						hx-ext="json-enc"
 						hx-post="/audio/multi_output/{{ .Sink }}/delay"
 						hx-vals='js:{delay_ms: Math.max(0, Math.min(1000, (parseInt(this.parentElement.querySelector("input").value) || 0) + 5))}'
 						hx-swap="none">+</button>

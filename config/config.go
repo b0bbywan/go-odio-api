@@ -96,9 +96,13 @@ type ProcessingConfig struct {
 	NetworkSink      *NetworkSinkConfig
 	ZeroconfDiscover *ZeroconfDiscoverConfig
 	// The modules odio loaded, in the runtime dir so that it goes with the
-	// session. It also carries the Multi Output group's membership, which has
-	// no config of its own: the group itself is always there.
+	// session.
 	LedgerFile string
+	// MultiStateFile is the Multi Output group's membership — the outputs the
+	// user checked in, with their delays. It is the user's choice, not session
+	// debris: it lives in the state dir so that a reboot does not empty the
+	// group. Empty when no state dir can be resolved.
+	MultiStateFile string
 }
 
 type MonoConfig struct {
@@ -277,6 +281,22 @@ func readConfig(cfgFile *string) error {
 	return viper.ReadInConfig()
 }
 
+// multiStateFile is where the Multi Output membership is kept. The runtime
+// dir dies with the session, so the user's checks live in the state dir
+// instead: a reboot must not empty the group. Empty when no state dir can be
+// resolved — then the membership simply does not survive a restart.
+func multiStateFile() string {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(dir, AppName, "multi-output.json")
+}
+
 func New(cfgFile *string) (*Config, error) {
 
 	viper.SetDefault("bind", "lo")
@@ -451,7 +471,8 @@ func New(cfgFile *string) (*Config, error) {
 			Enabled: viper.GetBool("pulseaudio.processing.zeroconfDiscover.enabled"),
 			OnBoot:  viper.GetBool("pulseaudio.processing.zeroconfDiscover.onBoot"),
 		},
-		LedgerFile: filepath.Join(xdgRuntimeDir, "odio-api", "processing.json"),
+		LedgerFile:     filepath.Join(xdgRuntimeDir, "odio-api", "processing.json"),
+		MultiStateFile: multiStateFile(),
 	}
 
 	pulsecfg := PulseAudioConfig{

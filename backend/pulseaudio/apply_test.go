@@ -105,9 +105,10 @@ func newTestProcessing(t *testing.T, srv moduleServer, mono, networkSink bool) *
 	return newProcessing(cfg, srv)
 }
 
-// reopen is a new odio on the same server and ledger, with cfg.
+// reopen is a new odio on the same server, ledger and state, with cfg.
 func reopen(p *processing, cfg *config.ProcessingConfig) *processing {
 	cfg.LedgerFile = p.cfg.LedgerFile
+	cfg.MultiStateFile = p.cfg.MultiStateFile
 	return newProcessing(cfg, p.srv)
 }
 
@@ -687,9 +688,9 @@ func newMultiProcessing(t *testing.T, srv moduleServer) *processing {
 	cfg.Mono.Enabled = false
 	cfg.NetworkSink.Enabled = false
 	cfg.LedgerFile = ledgerPath(t)
-	p := newProcessing(cfg, srv)
-	p.ledger.entry(featureMultiOutput, true).Members = multiMembers()
-	return p
+	cfg.MultiStateFile = statePath(t)
+	saveMultiState(cfg.MultiStateFile, multiMembers())
+	return newProcessing(cfg, srv)
 }
 
 const (
