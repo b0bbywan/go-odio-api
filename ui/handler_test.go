@@ -1047,6 +1047,30 @@ func TestMultiOutputTemplate(t *testing.T) {
 	}
 }
 
+// The panel follows the choice: with another output as the default sink the
+// spoiler is not rendered at all — it would be noise over every other output.
+func TestMultiOutputTemplate_HiddenWhenNotDefault(t *testing.T) {
+	tmpl := LoadTemplates()
+	view := &AudioView{
+		DefaultSink: &AudioOutput{Name: "alsa_output.pci-0000_00_10.0.analog-stereo", Description: "Built-in Audio", Default: true},
+		MultiOutput: &MultiOutputView{
+			Sink:  "odio_multi",
+			Count: 1,
+			Rows: []MultiOutputRow{
+				{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio", DelayMs: 150, Checked: true, Available: true},
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", view); err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+
+	if strings.Contains(buf.String(), "multi-output-members") {
+		t.Error("multi output spoiler rendered while another sink is the default")
+	}
+}
+
 // TestConvertBluetooth verifies bluetooth conversion logic
 func TestConvertBluetooth(t *testing.T) {
 	t.Run("nil status returns nil", func(t *testing.T) {

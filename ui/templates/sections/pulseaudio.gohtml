@@ -48,13 +48,13 @@
 		{{ template "volume-slider" (dict "Target" "" "Type" "audio-server" "Volume" .DefaultSink.Volume "Muted" .DefaultSink.Muted "ShowMute" true "Title" "Master volume") }}
 	</div>
 
-	{{/* The group, as a spoiler like the Bluetooth device list: check an
+	{{/* The group, as a spoiler like the Bluetooth device list — shown only
+	     while the group is the default sink, so the panel is the thing the
+	     user just chose and not noise over every other output. Check an
 	     output in or out; one that is away stays checked, grey, and keeps
-	     playing the moment it returns. Open by default while it is the
-	     default sink — afterwards the user owns the state. */}}
-	{{ if .MultiOutput }}
-	<details id="multi-output-members" class="player-card mb-4"
-		{{ if and .DefaultSink (eq .DefaultSink.Name .MultiOutput.Sink) }} open{{ end }}>
+	     playing the moment it returns. */}}
+	{{ if and .MultiOutput .DefaultSink (eq .DefaultSink.Name .MultiOutput.Sink) }}
+	<details id="multi-output-members" class="player-card mb-4" open>
 		<summary class="player-summary justify-between">
 			<span class="text-sm flex items-center gap-2">{{ template "icon-speaker-group" }} Multi Output ({{ .MultiOutput.Count }})</span>
 			<span class="player-toggle text-xs">▾</span>
