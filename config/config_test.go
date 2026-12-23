@@ -1757,3 +1757,40 @@ func TestNew_ServiceProxies(t *testing.T) {
 		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, wantUser)
 	}
 }
+
+func TestDropInvalidProxies_Target(t *testing.T) {
+	tests := []struct {
+		target string
+		kept   bool
+	}{
+		{"/run/user/1000/app.sock", true},
+		{"http://localhost:8080", true},
+		{"http://127.0.0.1:8080", true},
+		{"http://[::1]:8080", true},
+		{"app.sock", false},
+		{":8080", false},
+		{"localhost:8080", false},
+		{"http://localhost", false},
+		{"http://localhost:0", false},
+		{"http://localhost:8080/", false},
+		{"http://localhost:8080/app", false},
+		{"https://localhost:8443", false},
+		{"http://192.168.1.10:8080", false},
+		{"http://localhost.example.com:8080", false},
+		{"http://user@localhost:8080", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			services := []SystemdService{{Name: "a.service", URL: "/apps/a/", Proxy: tt.target}}
+			dropInvalidProxies(services)
+
+			want := SystemdService{Name: "a.service", URL: "/apps/a/"}
+			if tt.kept {
+				want.Proxy = tt.target
+			}
+			if services[0] != want {
+				t.Errorf("got %+v, want %+v", services[0], want)
+			}
+		})
+	}
+}

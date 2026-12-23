@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,6 +92,26 @@ func parseSystemdServices(raw any) ([]SystemdService, error) {
 // The leading character keeps out "." and "..", which the mux would clean.
 var appURL = regexp.MustCompile(`^/apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/$`)
 
+// isProxyTarget accepts loopback only: odio-api must not relay to other hosts.
+func isProxyTarget(target string) bool {
+	if filepath.IsAbs(target) {
+		return true
+	}
+	hostport, ok := strings.CutPrefix(target, "http://")
+	if !ok {
+		return false
+	}
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return false
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
 // dropInvalidProxies clears the proxies that can't be served at their URL.
 // It takes every list at once: a URL is served by a single service.
 func dropInvalidProxies(lists ...[]SystemdService) {
@@ -97,6 +119,11 @@ func dropInvalidProxies(lists ...[]SystemdService) {
 	for _, services := range lists {
 		for i, s := range services {
 			if s.Proxy == "" {
+				continue
+			}
+			if !isProxyTarget(s.Proxy) {
+				logger.Warn("[config] %s: 'proxy' must be a Unix socket path or like http://localhost:8080, not %q, ignored", s.Name, s.Proxy)
+				services[i].Proxy = ""
 				continue
 			}
 			if !appURL.MatchString(s.URL) {
