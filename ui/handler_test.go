@@ -993,9 +993,13 @@ func TestMultiOutputTemplate(t *testing.T) {
 		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/disable"`,
 		`hx-post="/audio/multi_output/hdmi_out/enable"`,
 		`delay_ms: parseInt(this.parentElement.querySelector("input[type=number]").value) || 0`,
-		// delay: editable while checked
+		// delay: editable while checked, by typing or by the 5 ms steppers
 		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/delay"`,
 		`value="150"`,
+		`>−</button>`,
+		`>+</button>`,
+		`delay_ms: Math.max(0, Math.min(1000, (parseInt(this.parentElement.querySelector("input").value) || 0) + 5))`,
+		`[appearance:textfield]`,
 		// volume of an output rides the output endpoint
 		`hx-post="/audio/outputs/alsa_output.pci-0000_00_10.0.analog-stereo/volume"`,
 		// the away output: grey, still checked, no volume slider, no delay post
@@ -1007,6 +1011,15 @@ func TestMultiOutputTemplate(t *testing.T) {
 	}
 	if n := strings.Count(out, "opacity-60"); n != 1 {
 		t.Errorf("%d dimmed rows, want only the away output; out:\n%s", n, out)
+	}
+	// an unchecked output only carries its delay into the check: no steppers,
+	// no delay posts
+	unchecked := out[strings.Index(out, `title="hdmi_out"`):]
+	unchecked = unchecked[:strings.Index(unchecked, "</li>")]
+	for _, bad := range []string{"/delay", ">−</button>", ">+</button>"} {
+		if strings.Contains(unchecked, bad) {
+			t.Errorf("unchecked row must not contain %q:\n%s", bad, unchecked)
+		}
 	}
 	away := out[strings.Index(out, "Soundcore Space A40"):]
 	if strings.Contains(away[:strings.Index(away, "</li>")], "/volume") {
