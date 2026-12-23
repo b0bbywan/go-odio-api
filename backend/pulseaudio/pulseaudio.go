@@ -358,6 +358,22 @@ func (pa *PulseAudioBackend) notifyProcessing(changed []ProcessingFeature) {
 	}
 }
 
+// reconcileProcessing re-applies the processing features against the cached
+// outputs, as after a sink appeared and a loopback to it can load again.
+func (pa *PulseAudioBackend) reconcileProcessing() {
+	if pa.processing == nil {
+		return
+	}
+	var defaultSink string
+	for _, o := range pa.outputCache.Load() {
+		if o.Default {
+			defaultSink = o.Name
+		}
+	}
+	changed := pa.processing.reconcile(pa.kind, defaultSink, interfaceAddrs(pa.processing.cfg.NetworkSink.Interfaces))
+	pa.notifyProcessing(changed)
+}
+
 func (pa *PulseAudioBackend) notify(e events.Event) {
 	select {
 	case pa.events <- e:

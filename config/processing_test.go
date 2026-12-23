@@ -17,6 +17,7 @@ func TestNew_ProcessingDefaults(t *testing.T) {
 		Mono:             &MonoConfig{},
 		NetworkSink:      &NetworkSinkConfig{Port: 4713, ACL: true},
 		ZeroconfDiscover: &ZeroconfDiscoverConfig{},
+		MultiOutput:      &MultiOutputConfig{},
 		LedgerFile:       "/run/user/1000/odio-api/processing.json",
 	}
 	if !reflect.DeepEqual(cfg.Pulseaudio.Processing, want) {
@@ -57,6 +58,7 @@ pulseaudio:
 			ExtraACL: []string{"10.8.0.0/24", "192.168.2.5"},
 		},
 		ZeroconfDiscover: &ZeroconfDiscoverConfig{Enabled: true, OnBoot: true},
+		MultiOutput:      &MultiOutputConfig{},
 		LedgerFile:       "/run/user/1000/odio-api/processing.json",
 	}
 	if !reflect.DeepEqual(cfg.Pulseaudio.Processing, want) {
@@ -93,6 +95,114 @@ func TestNew_ProcessingInvalid(t *testing.T) {
 
 			if _, err := New(nil); err == nil {
 				t.Errorf("expected error for %s=%v", tt.key, tt.val)
+			}
+		})
+	}
+}
+
+func TestNew_ProcessingMultiOutput(t *testing.T) {
+	isolate(t)
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+
+	configFile := t.TempDir() + "/config.yaml"
+	writeFile(t, configFile, `
+pulseaudio:
+  processing:
+    multiOutput:
+      enabled: true
+      onBoot: true
+      outputs:
+        - sink: alsa_output.pci-0000_00_10.0.analog-stereo
+          delayMs: 150
+        - sink: bluez_sink.20_20_07_21_1D_5B.a2dp_sink
+          delayMs: 100
+`)
+
+	cfg := mustNew(t, &configFile)
+
+	want := &MultiOutputConfig{
+		Enabled: true,
+		OnBoot:  true,
+		Outputs: []MultiOutputSink{
+			{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
+			{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
+		},
+	}
+	if !reflect.DeepEqual(cfg.Pulseaudio.Processing.MultiOutput, want) {
+		t.Errorf("MultiOutput = %+v, want %+v", cfg.Pulseaudio.Processing.MultiOutput, want)
+	}
+}
+
+func TestNew_ProcessingMultiOutputInvalid(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+	}{
+		{
+			name: "enabled without outputs",
+			yaml: `
+pulseaudio:
+  processing:
+    multiOutput:
+      enabled: true
+`,
+		},
+		{
+			name: "delay out of range",
+			yaml: `
+pulseaudio:
+  processing:
+    multiOutput:
+      enabled: true
+      outputs:
+        - sink: alsa_output.analog
+          delayMs: 1001
+`,
+		},
+		{
+			name: "negative delay",
+			yaml: `
+pulseaudio:
+  processing:
+    multiOutput:
+      outputs:
+        - sink: alsa_output.analog
+          delayMs: -1
+`,
+		},
+		{
+			name: "duplicate sink",
+			yaml: `
+pulseaudio:
+  processing:
+    multiOutput:
+      enabled: true
+      outputs:
+        - sink: alsa_output.analog
+          delayMs: 100
+        - sink: alsa_output.analog
+          delayMs: 200
+`,
+		},
+		{
+			name: "missing sink",
+			yaml: `
+pulseaudio:
+  processing:
+    multiOutput:
+      outputs:
+        - delayMs: 100
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			isolate(t)
+			configFile := t.TempDir() + "/config.yaml"
+			writeFile(t, configFile, tt.yaml)
+
+			if _, err := New(&configFile); err == nil {
+				t.Error("expected an error")
 			}
 		})
 	}

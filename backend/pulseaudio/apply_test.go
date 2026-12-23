@@ -43,7 +43,8 @@ func (f *fakeServer) loadModule(name, args string) (uint32, error) {
 	}
 	f.next++
 	f.mods = append(f.mods, module(f.next, name, args))
-	if name == remapModule {
+	switch name {
+	case remapModule, nullSinkModule:
 		parsed, _ := parseModuleArgs(args)
 		f.sinks = append(f.sinks, parsed["sink_name"])
 	}
@@ -62,7 +63,7 @@ func (f *fakeServer) unloadModule(index uint32) error {
 	if i < 0 {
 		return errors.New("no such module")
 	}
-	if f.mods[i].ModuleName == remapModule {
+	if f.mods[i].ModuleName == remapModule || f.mods[i].ModuleName == nullSinkModule {
 		parsed, _ := parseModuleArgs(f.mods[i].ModuleArgs)
 		f.removeSink(parsed["sink_name"])
 	}
@@ -90,6 +91,9 @@ func (f *fakeServer) setDefaultSink(name string) error {
 const (
 	hwSink   = workaroundMaster
 	monoArgs = "channel_map=mono channels=1 master=" + hwSink + " sink_name=mono sink_properties=device.description=Mono"
+
+	nullSinkModule = "module-null-sink"
+	loopModule     = "module-loopback"
 )
 
 func newTestProcessing(t *testing.T, srv moduleServer, mono, networkSink bool) *processing {
@@ -612,4 +616,162 @@ func TestProcessing_Disabled(t *testing.T) {
 	if _, err := pa.ListProcessing(); !errors.As(err, &disabled) {
 		t.Errorf("ListProcessing error = %v, want a DisabledError", err)
 	}
+}
+
+// multiCfg is the processing config with only the multi-output group on: the
+// group's null sink plus a loopback per output.
+func multiCfg(t *testing.T) *config.ProcessingConfig {
+	t.Helper()
+	cfg := processingCfg()
+	cfg.Mono.Enabled = false
+	cfg.NetworkSink.Enabled = false
+	cfg.MultiOutput = &config.MultiOutputConfig{
+		Enabled: true,
+		OnBoot:  true,
+		Outputs: []config.MultiOutputSink{
+			{Sink: analogSinkName, DelayMs: 150},
+			{Sink: btSinkName, DelayMs: 100},
+		},
+	}
+	cfg.LedgerFile = ledgerPath(t)
+	return cfg
+}
+
+const (
+	analogSinkName = "alsa_output.pci-0000_00_10.0.analog-stereo"
+	btSinkName     = "bluez_sink.20_20_07_21_1D_5B.a2dp_sink"
+
+	nullSinkArgs = "sink_name=" + multiSink + ` sink_properties="device.description=Multi-output group"`
+)
+
+func multiLoopArgs(sink, delay string) string {
+	return "latency_msec=" + delay +
+		" sink=" + sink +
+		` sink_input_properties="media.name=Multi-out:` + sink +
+		" media.role=music" +
+		" module-stream-restore.id=sink-input-by-application-name:odio-multi-" + sink +
+		`" source=` + multiSink + ".monitor"
+}
+
+func TestReconcile_LoadsMultiOutputGroup(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newProcessing(multiCfg(t), srv)
+
+	changed := reconcile(t, p, ServerPulse)
+
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs,
+		"default "+multiSink,
+		"load "+loopModule+" "+multiLoopArgs(analogSinkName, "150"),
+		"load "+loopModule+" "+multiLoopArgs(btSinkName, "100"),
+	)
+	if want := []ProcessingFeature{{Name: featureMultiOutput, State: stateActive}}; !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed = %v, want %v", changed, want)
+	}
+	assertStatus(t, p, featureMultiOutput, active)
+	if srv.def != multiSink {
+		t.Errorf("default sink = %s, want %s", srv.def, multiSink)
+	}
+	if again := reconcile(t, p, ServerPulse); again != nil {
+		t.Errorf("second reconcile changed %v, want nothing", again)
+	}
+}
+
+// An output that is away fails its optional loopback; the group plays on the
+// outputs that are there.
+func TestReconcile_MultiOutputMissingOutputOnlyWarns(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	srv.failLoad = map[string]error{loopModule: errors.New("no such entity")}
+	p := newProcessing(multiCfg(t), srv)
+
+	reconcile(t, p, ServerPulse)
+
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// A loopback unloaded by someone else does not turn the group off: it is
+// optional, and the next reconcile loads it again.
+func TestReconcile_MultiOutputLoopbackComesBack(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newProcessing(multiCfg(t), srv)
+	reconcile(t, p, ServerPulse)
+	// the Bluetooth sink went away with its loopback
+	srv.mods = slices.DeleteFunc(srv.mods, func(m *proto.GetModuleInfoReply) bool {
+		return m.ModuleName == loopModule && m.ModuleArgs == multiLoopArgs(btSinkName, "100")
+	})
+	srv.calls = nil
+
+	if changed := p.refresh(); changed != nil {
+		t.Errorf("refresh changed %v, want nothing for an optional loss", changed)
+	}
+	assertStatus(t, p, featureMultiOutput, active)
+
+	reconcile(t, p, ServerPulse)
+	assertCalls(t, srv, "load "+loopModule+" "+multiLoopArgs(btSinkName, "100"))
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// Losing the required null sink turns the group off; a server restart, where
+// reconcile runs before anyone reports the loss, brings the whole group back.
+func TestReconcile_MultiOutputAfterServerRestart(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newProcessing(multiCfg(t), srv)
+	reconcile(t, p, ServerPulse)
+	srv.restart()
+	srv.calls = nil
+
+	reconcile(t, p, ServerPulse)
+
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs,
+		"default "+multiSink,
+		"load "+loopModule+" "+multiLoopArgs(analogSinkName, "150"),
+		"load "+loopModule+" "+multiLoopArgs(btSinkName, "100"),
+	)
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// The null sink unloaded by someone else turns the group off, like any other
+// required module lost outside odio.
+func TestRefresh_MultiOutputNullSinkLossTurnsOff(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newProcessing(multiCfg(t), srv)
+	reconcile(t, p, ServerPulse)
+	srv.mods = slices.DeleteFunc(srv.mods, func(m *proto.GetModuleInfoReply) bool {
+		return m.ModuleName == nullSinkModule
+	})
+
+	changed := p.refresh()
+
+	want := []ProcessingFeature{{Name: featureMultiOutput, State: stateDisabled}}
+	if !reflect.DeepEqual(changed, want) {
+		t.Errorf("refresh changed = %v, want %v", changed, want)
+	}
+}
+
+// Disabling hands the default back and unloads the whole group.
+func TestSet_MultiOutputOff(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newProcessing(multiCfg(t), srv)
+	reconcile(t, p, ServerPulse)
+	srv.calls = nil
+
+	changed, err := set(t, p, featureMultiOutput, false, ServerPulse)
+
+	if err != nil {
+		t.Fatalf("set error: %v", err)
+	}
+	assertCalls(t, srv,
+		"default "+hwSink,
+		"unload 101",
+		"unload 102",
+		"unload 103",
+	)
+	if want := []ProcessingFeature{{Name: featureMultiOutput, State: stateDisabled}}; !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed = %v, want %v", changed, want)
+	}
+	if srv.def != hwSink {
+		t.Errorf("default sink = %s, want %s", srv.def, hwSink)
+	}
+	assertOwned(t, p, featureMultiOutput)
 }

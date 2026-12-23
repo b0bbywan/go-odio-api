@@ -15,7 +15,12 @@ const (
 	featureMono             featureName = "mono"
 	featureNetworkSink      featureName = "network_sink"
 	featureZeroconfDiscover featureName = "zeroconf_discover"
+	featureMultiOutput      featureName = "multi_output"
 )
+
+// multiSink is the sink the group's sources play to; every output gets its own
+// loopback from its monitor.
+const multiSink = "odio_multi"
 
 var (
 	errACLUnsupported = errors.New("auth-ip-acl is not supported by PipeWire, set acl: false")
@@ -30,6 +35,8 @@ type moduleSpec struct {
 	optional bool     // a load failure only warns
 	// A sink loaded on top of the default one, which it replaces.
 	takesDefault bool
+	// A sink playing into the default one, loaded with it as its master.
+	intoDefault bool
 }
 
 // feature is a toggle and the modules it loads. err is set when the config
@@ -57,6 +64,9 @@ func buildFeatures(cfg *config.ProcessingConfig, kind AudioServerKind, addrs []n
 	if cfg.ZeroconfDiscover.Enabled {
 		features = append(features, zeroconfDiscoverFeature(cfg.ZeroconfDiscover))
 	}
+	if cfg.MultiOutput != nil && cfg.MultiOutput.Enabled {
+		features = append(features, multiOutputFeature(cfg.MultiOutput))
+	}
 	return features
 }
 
@@ -74,6 +84,7 @@ func monoFeature(cfg *config.MonoConfig) feature {
 			},
 			ignore:       []string{"master"},
 			takesDefault: true,
+			intoDefault:  true,
 		}},
 	}
 }
@@ -111,4 +122,55 @@ func zeroconfDiscoverFeature(cfg *config.ZeroconfDiscoverConfig) feature {
 		onBoot:  cfg.OnBoot,
 		modules: []moduleSpec{{name: "module-zeroconf-discover", args: map[string]string{}}},
 	}
+}
+
+// multiOutputFeature plays the group's sources on every configured output at
+// once: a null sink collects them, and each output gets its own loopback from
+// its monitor, held back by its delay so the faster outputs wait for the
+// slower ones. The loopbacks are optional: an output that is away, a
+// Bluetooth sink that disconnected, is simply missing until it comes back.
+func multiOutputFeature(cfg *config.MultiOutputConfig) feature {
+	f := feature{name: featureMultiOutput, onBoot: cfg.OnBoot}
+	f.modules = []moduleSpec{{
+		name: "module-null-sink",
+		args: map[string]string{
+			"sink_name":       multiSink,
+			"sink_properties": "device.description=Multi-output group",
+		},
+		takesDefault: true,
+	}}
+	for _, out := range cfg.Outputs {
+		f.modules = append(f.modules, moduleSpec{
+			name: "module-loopback",
+			args: map[string]string{
+				"source":                multiSink + ".monitor",
+				"sink":                  out.Sink,
+				"latency_msec":          strconv.Itoa(out.DelayMs),
+				"sink_input_properties": loopbackProps(out.Sink),
+			},
+			optional: true,
+		})
+	}
+	return f
+}
+
+// loopbackProps labels a loopback's stream after its output, and gives it a
+// restore id of its own: one id shared by the group's loopbacks would make
+// every output follow the same stream-restore entry, volumes included.
+func loopbackProps(sink string) string {
+	return "media.name=Multi-out:" + sanitizeProperty(sink) +
+		" media.role=music" +
+		" module-stream-restore.id=sink-input-by-application-name:odio-multi-" + sanitizeProperty(sink)
+}
+
+// sanitizeProperty keeps a derived value inside one proplist entry: a
+// proplist separates its entries by whitespace, quoted by backslashes.
+func sanitizeProperty(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\n', '\v', '\f', '\r', '"', '\'', '\\':
+			return '-'
+		}
+		return r
+	}, s)
 }

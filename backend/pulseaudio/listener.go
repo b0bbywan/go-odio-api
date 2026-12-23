@@ -104,6 +104,11 @@ func (l *Listener) handle(ev proto.SubscribeEvent) {
 			return
 		}
 		l.refreshOutputs()
+		// A sink appeared, so a loopback to it may load again: the group's
+		// outputs come and go with their sinks.
+		if ev.Event.GetType() == proto.EventNew {
+			l.backend.reconcileProcessing()
+		}
 
 	case proto.EventServer:
 		l.refreshOutputs()

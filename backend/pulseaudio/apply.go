@@ -53,7 +53,8 @@ type processing struct {
 
 // newProcessing is nil when no feature is enabled.
 func newProcessing(cfg *config.ProcessingConfig, srv moduleServer) *processing {
-	if cfg == nil || !cfg.Mono.Enabled && !cfg.NetworkSink.Enabled && !cfg.ZeroconfDiscover.Enabled {
+	if cfg == nil || !cfg.Mono.Enabled && !cfg.NetworkSink.Enabled && !cfg.ZeroconfDiscover.Enabled &&
+		(cfg.MultiOutput == nil || !cfg.MultiOutput.Enabled) {
 		return nil
 	}
 	return &processing{srv: srv, cfg: cfg, ledger: openLedger(cfg.LedgerFile)}
@@ -220,7 +221,7 @@ func (p *processing) run(name featureName, a moduleAction) error {
 		logger.Info("[pulseaudio] loading %s %s", a.module, a.args)
 		index, err := p.srv.loadModule(a.module, a.args)
 		if err == nil {
-			p.ledger.add(name, record{Index: index, Name: a.module, Args: a.args})
+			p.ledger.add(name, record{Index: index, Name: a.module, Args: a.args, Restore: a.restore})
 		}
 		return err
 	case actionUnload:

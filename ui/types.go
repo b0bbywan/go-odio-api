@@ -225,6 +225,7 @@ var processingMeta = map[string]struct{ label, icon string }{
 	"mono":              {"Mono downmix", "mono"},
 	"network_sink":      {"Network audio sink", "share"},
 	"zeroconf_discover": {"Discover network sinks", "radio"},
+	"multi_output":      {"Play on several outputs", "speaker-group"},
 }
 
 func (f ProcessingFeature) Label() string {

@@ -135,6 +135,38 @@ func parseInputBindings(raw any) ([]InputBinding, error) {
 	return bindings, nil
 }
 
+// maxDelayMs bounds a multi-output delay: the slowest Bluetooth link is around
+// 200 ms, and anything beyond is a misconfigured output rather than a delay.
+const maxDelayMs = 1000
+
+// parseMultiOutput accepts viper's raw value for the multi-output group's
+// output list: each entry names a sink and how long the signal is held back
+// for it.
+func parseMultiOutput(raw any) ([]MultiOutputSink, error) {
+	if raw == nil {
+		return nil, nil
+	}
+
+	var outputs []MultiOutputSink
+	if err := mapstructure.Decode(raw, &outputs); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(outputs))
+	for i, o := range outputs {
+		if o.Sink == "" {
+			return nil, fmt.Errorf("entry %d: missing or empty 'sink' field", i)
+		}
+		if seen[o.Sink] {
+			return nil, fmt.Errorf("entry %d: output %q listed twice", i, o.Sink)
+		}
+		seen[o.Sink] = true
+		if o.DelayMs < 0 || o.DelayMs > maxDelayMs {
+			return nil, fmt.Errorf("entry %d: delayMs %d out of range [0, %d]", i, o.DelayMs, maxDelayMs)
+		}
+	}
+	return outputs, nil
+}
+
 func validateACL(acl []string) error {
 	for _, entry := range acl {
 		if net.ParseIP(entry) == nil {

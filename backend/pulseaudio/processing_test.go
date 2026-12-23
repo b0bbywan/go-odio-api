@@ -2,18 +2,21 @@ package pulseaudio
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
 // processingCfg is mono and the network sink enabled and on at boot, the
-// network sink on the default port with the derived acl.
+// network sink on the default port with the derived acl, and the multi-output
+// group present but off.
 func processingCfg() *config.ProcessingConfig {
 	return &config.ProcessingConfig{
 		Mono:             &config.MonoConfig{Enabled: true, OnBoot: true},
 		NetworkSink:      &config.NetworkSinkConfig{Enabled: true, OnBoot: true, Port: 4713, ACL: true},
 		ZeroconfDiscover: &config.ZeroconfDiscoverConfig{},
+		MultiOutput:      &config.MultiOutputConfig{},
 	}
 }
 
@@ -54,6 +57,7 @@ func TestBuildFeatures_Mono(t *testing.T) {
 			},
 			ignore:       []string{"master"},
 			takesDefault: true,
+			intoDefault:  true,
 		}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -164,5 +168,78 @@ func TestBuildFeatures_ZeroconfDiscover(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("zeroconf discover = %+v, want %+v", got, want)
+	}
+}
+
+func TestBuildFeatures_MultiOutput(t *testing.T) {
+	cfg := processingCfg()
+	cfg.MultiOutput = &config.MultiOutputConfig{
+		Enabled: true,
+		OnBoot:  true,
+		Outputs: []config.MultiOutputSink{
+			{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
+			{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
+		},
+	}
+
+	got := buildFeatures(cfg, ServerPulse, nil)
+	i := slices.IndexFunc(got, func(f feature) bool { return f.name == featureMultiOutput })
+	if i < 0 {
+		t.Fatal("multi output feature not built")
+	}
+	gotOne := got[i]
+
+	want := feature{
+		name:   featureMultiOutput,
+		onBoot: true,
+		modules: []moduleSpec{
+			{
+				name: "module-null-sink",
+				args: map[string]string{
+					"sink_name":       multiSink,
+					"sink_properties": "device.description=Multi-output group",
+				},
+				takesDefault: true,
+			},
+			{
+				name: "module-loopback",
+				args: map[string]string{
+					"source":                multiSink + ".monitor",
+					"sink":                  "alsa_output.pci-0000_00_10.0.analog-stereo",
+					"latency_msec":          "150",
+					"sink_input_properties": loopbackProps("alsa_output.pci-0000_00_10.0.analog-stereo"),
+				},
+				optional: true,
+			},
+			{
+				name: "module-loopback",
+				args: map[string]string{
+					"source":                multiSink + ".monitor",
+					"sink":                  "bluez_sink.20_20_07_21_1D_5B.a2dp_sink",
+					"latency_msec":          "100",
+					"sink_input_properties": loopbackProps("bluez_sink.20_20_07_21_1D_5B.a2dp_sink"),
+				},
+				optional: true,
+			},
+		},
+	}
+	if !reflect.DeepEqual(gotOne, want) {
+		t.Errorf("multi output = %+v, want %+v", gotOne, want)
+	}
+}
+
+// A sink name carrying proplist metacharacters stays inside one property
+// entry, so the loaded arguments still parse.
+func TestLoopbackProps_Sanitize(t *testing.T) {
+	got := loopbackProps(`weird "sink" \ name`)
+
+	want := "media.name=Multi-out:weird--sink----name" +
+		" media.role=music" +
+		" module-stream-restore.id=sink-input-by-application-name:odio-multi-weird--sink----name"
+	if got != want {
+		t.Errorf("loopbackProps = %q, want %q", got, want)
+	}
+	if _, err := parseModuleArgs("sink_input_properties=" + quoteModuleArg(got)); err != nil {
+		t.Errorf("props do not parse back: %v", err)
 	}
 }
