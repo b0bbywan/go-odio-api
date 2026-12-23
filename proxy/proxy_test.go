@@ -53,3 +53,34 @@ func TestUnix_DropsAppCORSHeaders(t *testing.T) {
 		t.Errorf("X-App = %q, want kept", got)
 	}
 }
+
+func TestUnix_Location(t *testing.T) {
+	tests := []struct {
+		name, location, want string
+	}{
+		{"root path", "/login?next=%2Fa#top", "/apps/test/login?next=%2Fa#top"},
+		{"escaped path", "/a%2Fb", "/apps/test/a%2Fb"},
+		{"already prefixed", "/apps/test/login", "/apps/test/login"},
+		{"lookalike prefix", "/apps/testing", "/apps/test/apps/testing"},
+		{"the app's own host", "http://localhost/login", "/apps/test/login"},
+		{"relative", "login", "login"},
+		{"another site", "https://example.com/login", "https://example.com/login"},
+		{"another site, no scheme", "//example.com/login", "//example.com/login"},
+		{"none", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			socket := unixApp(t, func(w http.ResponseWriter, r *http.Request) {
+				if tt.location != "" {
+					w.Header().Set("Location", tt.location)
+				}
+				w.WriteHeader(http.StatusFound)
+			})
+			rec := httptest.NewRecorder()
+			Unix("/apps/test", socket).ServeHTTP(rec, httptest.NewRequest("GET", "/apps/test/", nil))
+			if got := rec.Header().Get("Location"); got != tt.want {
+				t.Errorf("Location = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
