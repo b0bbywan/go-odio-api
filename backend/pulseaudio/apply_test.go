@@ -695,7 +695,7 @@ func newMultiProcessing(t *testing.T, srv moduleServer) *processing {
 
 const (
 	analogSinkName = "alsa_output.pci-0000_00_10.0.analog-stereo"
-	btSinkName     = "bluez_sink.20_20_07_21_1D_5B.a2dp_sink"
+	btSinkName     = "bluez_sink.00_11_22_33_44_55.a2dp_sink"
 
 	nullSinkArgs = "sink_name=" + multiSink + " sink_properties=device.description=Multi-output"
 )
@@ -726,6 +726,10 @@ func TestReconcile_LoadsMultiOutputGroup(t *testing.T) {
 		t.Errorf("changed = %v, want %v", changed, want)
 	}
 	assertStatus(t, p, featureMultiOutput, active)
+	// recorded as on: the ledger never reads "off" for an always-on feature
+	if e := openLedger(p.ledger.path).features[featureMultiOutput]; e == nil || !e.Loaded {
+		t.Errorf("ledger entry = %+v, want loaded=true", e)
+	}
 	if srv.def != multiSink {
 		t.Errorf("default sink = %s, want %s", srv.def, multiSink)
 	}

@@ -34,7 +34,7 @@ func enrichMultiOutput(info *pulseaudio.MultiOutputInfo, devices []bluetooth.Blu
 }
 
 // bluezMAC reads the device address out of a Bluetooth sink's name:
-// bluez_sink.A4_77_58_3B_CB_CA.a2dp_sink → A4:77:58:3B:CB:CA. It is empty for
+// bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink → AA:BB:CC:DD:EE:FF. It is empty for
 // anything that is not a Bluetooth sink.
 func bluezMAC(sink string) string {
 	rest, ok := strings.CutPrefix(sink, "bluez_sink.")

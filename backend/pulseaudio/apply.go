@@ -191,6 +191,10 @@ func (p *processing) reconcileFeature(f feature, defaultSink string) ProcessingF
 	// An always-on feature is wanted whatever any recorded toggle says: it
 	// is infrastructure, loaded again rather than reported as turned off.
 	want := f.alwaysOn || p.ledger.wanted(f.name, f.onBoot)
+	if f.alwaysOn {
+		// ...and recorded as on, so the ledger never reads "off" for it.
+		p.ledger.entry(f.name, true).Loaded = true
+	}
 	switch {
 	case f.err != nil && want:
 		logger.Error("[pulseaudio] %s: %v", f.name, f.err)

@@ -176,7 +176,7 @@ func TestBuildFeatures_MultiOutput(t *testing.T) {
 	members := []MultiOutputMember{
 		{Sink: "snapin", DelayMs: 0},
 		{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
-		{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
+		{Sink: "bluez_sink.00_11_22_33_44_55.a2dp_sink", DelayMs: 100},
 	}
 
 	got := buildFeatures(processingCfg(), ServerPulse, nil, members)
@@ -222,9 +222,9 @@ func TestBuildFeatures_MultiOutput(t *testing.T) {
 				name: "module-loopback",
 				args: map[string]string{
 					"source":                multiSink + ".monitor",
-					"sink":                  "bluez_sink.20_20_07_21_1D_5B.a2dp_sink",
+					"sink":                  "bluez_sink.00_11_22_33_44_55.a2dp_sink",
 					"latency_msec":          "100",
-					"sink_input_properties": loopbackProps("bluez_sink.20_20_07_21_1D_5B.a2dp_sink"),
+					"sink_input_properties": loopbackProps("bluez_sink.00_11_22_33_44_55.a2dp_sink"),
 				},
 				optional: true,
 			},

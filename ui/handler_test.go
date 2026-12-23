@@ -919,7 +919,7 @@ func TestGetAudio_MultiOutput(t *testing.T) {
 			],
 			"multi_output": {"sink": "odio_multi", "outputs": [
 				{"sink": "alsa_output.pci-0000_00_10.0.analog-stereo", "delay_ms": 150},
-				{"sink": "bluez_sink.A4_77_58_3B_CB_CA.a2dp_sink", "delay_ms": 40, "description": "Soundcore Space A40"}
+				{"sink": "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", "delay_ms": 40, "description": "Portable Speaker"}
 			]}
 		}`)); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -954,7 +954,7 @@ func TestGetAudio_MultiOutput(t *testing.T) {
 		{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio",
 			DelayMs: 150, Checked: true, Available: true, Volume: 0.8},
 		{Sink: "hdmi_out", Label: "HDMI", Available: true, Volume: 1.0},
-		{Sink: "bluez_sink.A4_77_58_3B_CB_CA.a2dp_sink", Label: "Soundcore Space A40",
+		{Sink: "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", Label: "Portable Speaker",
 			DelayMs: 40, Checked: true, Available: false},
 	}
 	if !reflect.DeepEqual(v.Rows, want) {
@@ -975,7 +975,7 @@ func TestMultiOutputTemplate(t *testing.T) {
 				{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio",
 					DelayMs: 150, Checked: true, Available: true, Volume: 0.8},
 				{Sink: "hdmi_out", Label: "HDMI", Available: true},
-				{Sink: "bluez_sink.A4_77_58_3B_CB_CA.a2dp_sink", Label: "Soundcore Space A40",
+				{Sink: "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", Label: "Portable Speaker",
 					DelayMs: 40, Checked: true, Available: false},
 			},
 		},
@@ -1003,7 +1003,7 @@ func TestMultiOutputTemplate(t *testing.T) {
 		// volume of an output rides the output endpoint
 		`hx-post="/audio/outputs/alsa_output.pci-0000_00_10.0.analog-stereo/volume"`,
 		// the away output: grey, still checked, no volume slider, no delay post
-		"Soundcore Space A40",
+		"Portable Speaker",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -1041,7 +1041,7 @@ func TestMultiOutputTemplate(t *testing.T) {
 			t.Errorf("unchecked row must not contain %q:\n%s", bad, unchecked)
 		}
 	}
-	away := out[strings.Index(out, "Soundcore Space A40"):]
+	away := out[strings.Index(out, "Portable Speaker"):]
 	if strings.Contains(away[:strings.Index(away, "</li>")], "/volume") {
 		t.Error("away output must not offer a volume slider")
 	}

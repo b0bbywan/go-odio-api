@@ -161,7 +161,7 @@ func TestOrphanActions(t *testing.T) {
 func TestPlanMultiOutput(t *testing.T) {
 	const (
 		analogSink = "alsa_output.pci-0000_00_10.0.analog-stereo"
-		btSink     = "bluez_sink.20_20_07_21_1D_5B.a2dp_sink"
+		btSink     = "bluez_sink.00_11_22_33_44_55.a2dp_sink"
 		def        = "snapin"
 
 		nullModule = nullSinkModule
