@@ -641,7 +641,7 @@ const (
 	analogSinkName = "alsa_output.pci-0000_00_10.0.analog-stereo"
 	btSinkName     = "bluez_sink.20_20_07_21_1D_5B.a2dp_sink"
 
-	nullSinkArgs = "sink_name=" + multiSink + ` sink_properties="device.description=Multi-output group"`
+	nullSinkArgs = "sink_name=" + multiSink + " sink_properties=device.description=Multi-output"
 )
 
 func multiLoopArgs(sink, delay string) string {

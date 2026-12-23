@@ -169,7 +169,7 @@ func TestPlanMultiOutput(t *testing.T) {
 		def        = "snapin"
 
 		nullModule = nullSinkModule
-		nullArgs   = "sink_name=" + multiSink + ` sink_properties="device.description=Multi-output group"`
+		nullArgs   = "sink_name=" + multiSink + " sink_properties=device.description=Multi-output"
 	)
 	// as formatModuleArgs writes them: keys sorted, values with spaces quoted
 	loopArgs := func(sink, delay string) string {

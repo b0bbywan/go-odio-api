@@ -177,6 +177,7 @@ func TestBuildFeatures_MultiOutput(t *testing.T) {
 		Enabled: true,
 		OnBoot:  true,
 		Outputs: []config.MultiOutputSink{
+			{Sink: "snapin", DelayMs: 0},
 			{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", DelayMs: 150},
 			{Sink: "bluez_sink.20_20_07_21_1D_5B.a2dp_sink", DelayMs: 100},
 		},
@@ -197,9 +198,19 @@ func TestBuildFeatures_MultiOutput(t *testing.T) {
 				name: "module-null-sink",
 				args: map[string]string{
 					"sink_name":       multiSink,
-					"sink_properties": "device.description=Multi-output group",
+					"sink_properties": "device.description=Multi-output",
 				},
 				takesDefault: true,
+			},
+			{
+				name: "module-loopback",
+				args: map[string]string{
+					"source":                multiSink + ".monitor",
+					"sink":                  "snapin",
+					"latency_msec":          "1", // PulseAudio rejects 0
+					"sink_input_properties": loopbackProps("snapin"),
+				},
+				optional: true,
 			},
 			{
 				name: "module-loopback",

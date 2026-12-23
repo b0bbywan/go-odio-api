@@ -134,18 +134,24 @@ func multiOutputFeature(cfg *config.MultiOutputConfig) feature {
 	f.modules = []moduleSpec{{
 		name: "module-null-sink",
 		args: map[string]string{
-			"sink_name":       multiSink,
-			"sink_properties": "device.description=Multi-output group",
+			"sink_name": multiSink,
+			// No space in the description: proplist cannot take one from
+			// formatModuleArgs' quoting, which PulseAudio rejects with
+			// "Invalid properties" (verified on PA 17.0).
+			"sink_properties": "device.description=Multi-output",
 		},
 		takesDefault: true,
 	}}
 	for _, out := range cfg.Outputs {
+		// PulseAudio rejects latency_msec=0 outright; 1 clamps to its
+		// minimum (~a quantum), the closest to no added delay.
+		delay := max(out.DelayMs, 1)
 		f.modules = append(f.modules, moduleSpec{
 			name: "module-loopback",
 			args: map[string]string{
 				"source":                multiSink + ".monitor",
 				"sink":                  out.Sink,
-				"latency_msec":          strconv.Itoa(out.DelayMs),
+				"latency_msec":          strconv.Itoa(delay),
 				"sink_input_properties": loopbackProps(out.Sink),
 			},
 			optional: true,
