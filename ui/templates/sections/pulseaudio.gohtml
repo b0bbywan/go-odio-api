@@ -61,21 +61,27 @@
 		</summary>
 		<ul class="space-y-1 max-h-64 overflow-y-auto">
 			{{ range .MultiOutput.Rows }}
-			<li class="flex items-center gap-2 py-1{{ if not .Available }} opacity-60{{ end }}">
-				<input type="checkbox" class="accent-lime-400 cursor-pointer" {{ if .Checked }}checked{{ end }}
-					title="{{ .Sink }}"
-					hx-ext="json-enc"
-					{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/disable"
-					{{ else }}hx-post="/audio/multi_output/{{ .Sink }}/enable"
-						hx-vals='js:{delay_ms: parseInt(this.parentElement.querySelector("input[type=number]").value) || 0}'{{ end }}
-					hx-swap="none">
-				<span class="truncate text-sm flex-1{{ if not .Available }} text-zinc-500{{ end }}" title="{{ .Sink }}">{{ .Label }}</span>
-				{{ if .Available }}
-				{{ template "volume-slider" (dict "Target" .Sink "Type" "audio-output" "Volume" .Volume "Muted" .Muted "Title" (printf "%s volume" .Label)) }}
-				{{ end }}
+			{{/* Two lines: name and volume first, the delay under it — a
+			     single line cannot hold checkbox, name, volume and delay
+			     without squeezing the name out (truncate with overflow
+			     hidden may shrink to nothing). */}}
+			<li class="py-1{{ if not .Available }} opacity-60{{ end }}">
+				<div class="flex items-center gap-2">
+					<input type="checkbox" class="accent-lime-400 cursor-pointer" {{ if .Checked }}checked{{ end }}
+						title="{{ .Sink }}"
+						hx-ext="json-enc"
+						{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/disable"
+						{{ else }}hx-post="/audio/multi_output/{{ .Sink }}/enable"
+							hx-vals='js:{delay_ms: parseInt(this.closest("li").querySelector("input[type=number]").value) || 0}'{{ end }}
+						hx-swap="none">
+					<span class="truncate text-sm flex-1{{ if not .Available }} text-zinc-500{{ end }}" title="{{ .Sink }}">{{ .Label }}</span>
+					{{ if .Available }}
+					{{ template "volume-slider" (dict "Target" .Sink "Type" "audio-output" "Volume" .Volume "Muted" .Muted "Title" (printf "%s volume" .Label)) }}
+					{{ end }}
+				</div>
 				{{/* Delay: typed in, or stepped by 5 with the buttons — the
 				     native spinner is hidden, it has no theme of its own. */}}
-				<div class="flex items-center gap-1">
+				<div class="flex items-center gap-1 justify-end mt-1">
 					{{ if .Checked }}
 					<button type="button" class="btn text-xs px-1.5 leading-none" title="5 ms less"
 						hx-ext="json-enc"

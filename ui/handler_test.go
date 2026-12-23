@@ -992,7 +992,8 @@ func TestMultiOutputTemplate(t *testing.T) {
 		// checked rows offer an uncheck, unchecked ones an check carrying the delay
 		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/disable"`,
 		`hx-post="/audio/multi_output/hdmi_out/enable"`,
-		`delay_ms: parseInt(this.parentElement.querySelector("input[type=number]").value) || 0`,
+		// the enable reads the delay out of the row, whose lines hold it below
+		`delay_ms: parseInt(this.closest("li").querySelector("input[type=number]").value) || 0`,
 		// delay: editable while checked, by typing or by the 5 ms steppers
 		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/delay"`,
 		`value="150"`,
