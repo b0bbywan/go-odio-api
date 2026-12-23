@@ -26,7 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 		if _, err := os.Stat(h.adminSocket); err != nil {
 			logger.Warn("[ui] admin socket not reachable, link hidden until it is: %v", err)
 		}
-		mux.Handle(adminPrefix+"/", proxy.Unix(adminPrefix, h.adminSocket))
+		mux.Handle(adminPrefix+"/", proxy.New(adminPrefix, h.adminSocket))
 	}
 
 	// Static assets with ETag support (embed.FS has no useful Last-Modified)

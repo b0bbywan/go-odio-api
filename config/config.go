@@ -138,8 +138,8 @@ type SystemdService struct {
 	Name string
 	URL  string
 	Open OpenMode
-	// Proxy is the Unix socket of the service's web app, proxied at URL, which
-	// is then /apps/<name>/.
+	// Proxy is where the service's web app listens, a Unix socket or a local
+	// http://host:port. It is served at URL, which is then /apps/<name>/.
 	Proxy string
 	// Internal units are triggerable but hidden from the /services listing and
 	// service.updated events. Set programmatically (e.g. by the upgrade
