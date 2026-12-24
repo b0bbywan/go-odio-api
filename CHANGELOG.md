@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.19.5 — Your Services' Web Apps
+
+_2026-12-24_
+
+- Systemd: with proxy, odio-api serves a service's web app at its url,
+  /apps/<name>/. proxy is a Unix socket or http://localhost:<port>. The
+  app gets the prefix in X-Forwarded-Prefix and its redirects stay under
+  it. The url answers 502 while the app is down.
+- Systemd: customServices.system and customServices.user add services to
+  the configured lists, or replace single entries, so a conf.d file no
+  longer has to copy the whole list.
+- Systemd: internal: true hides a service from the API and the UI.
+- Proxy: the CORS headers of a proxied app, the admin included, are
+  dropped in favour of api.cors.origins. Browsers rejected a response
+  with both.
+
+## 0.19.3 — Keys For Your Own Automations
+
+_2026-12-17_
+
+- Input: a key bound to the new event action is published on input.key on
+  press and release, with "action": "event", and nothing runs on the node.
+
 ## 0.19.2 — Smoother Dashboard, Shared D-Bus
 
 _2026-12-14_
