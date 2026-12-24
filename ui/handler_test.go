@@ -902,6 +902,176 @@ func TestAudioProcessingTemplate(t *testing.T) {
 	}
 }
 
+// TestGetAudio_MultiOutput verifies the group panel data: rows for every
+// output, checked state from the membership, the group itself left out of its
+// own list, and a checked output that is away kept as a grey row.
+func TestGetAudio_MultiOutput(t *testing.T) {
+	apiMux := http.NewServeMux()
+	apiMux.HandleFunc("/audio", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write([]byte(`{
+			"kind": "pulseaudio",
+			"clients": [],
+			"outputs": [
+				{"name": "odio_multi", "description": "Multi-output", "default": true, "volume": 1.0},
+				{"name": "alsa_output.pci-0000_00_10.0.analog-stereo", "description": "Built-in Audio", "volume": 0.8},
+				{"name": "hdmi_out", "description": "HDMI", "volume": 1.0}
+			],
+			"multi_output": {"sink": "odio_multi", "outputs": [
+				{"sink": "alsa_output.pci-0000_00_10.0.analog-stereo", "delay_ms": 150},
+				{"sink": "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", "delay_ms": 40, "description": "Portable Speaker"}
+			]}
+		}`)); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+	server := httptest.NewServer(apiMux)
+	defer server.Close()
+
+	u, _ := url.Parse(server.URL)
+	port, _ := strconv.Atoi(u.Port())
+	data, err := NewAPIClient(port).GetAudio()
+	if err != nil {
+		t.Fatalf("GetAudio failed: %v", err)
+	}
+
+	// the group is labelled for people wherever it is shown
+	if data.DefaultSink.Description != multiOutputLabel {
+		t.Errorf("group description = %q, want %q", data.DefaultSink.Description, multiOutputLabel)
+	}
+
+	v := data.MultiOutput
+	if v == nil {
+		t.Fatal("MultiOutput view is nil")
+	}
+	if v.Sink != "odio_multi" || v.Count != 2 {
+		t.Errorf("view = %+v, want the group sink with 2 checked outputs", v)
+	}
+	if len(v.Rows) != 3 {
+		t.Fatalf("rows = %d (%+v), want every output", len(v.Rows), v.Rows)
+	}
+	want := []MultiOutputRow{
+		{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio",
+			DelayMs: 150, Checked: true, Available: true, Volume: 0.8},
+		{Sink: "hdmi_out", Label: "HDMI", Available: true, Volume: 1.0},
+		{Sink: "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", Label: "Portable Speaker",
+			DelayMs: 40, Checked: true, Available: false},
+	}
+	if !reflect.DeepEqual(v.Rows, want) {
+		t.Errorf("rows =\n  %+v\nwant\n  %+v", v.Rows, want)
+	}
+}
+
+// TestMultiOutputTemplate renders the group's spoiler: a row per output with
+// its check, volume and delay, the away output grey but still checked.
+func TestMultiOutputTemplate(t *testing.T) {
+	tmpl := LoadTemplates()
+	view := &AudioView{
+		DefaultSink: &AudioOutput{Name: "odio_multi", Description: multiOutputLabel, Default: true},
+		MultiOutput: &MultiOutputView{
+			Sink:  "odio_multi",
+			Count: 2,
+			Rows: []MultiOutputRow{
+				{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio",
+					DelayMs: 150, Checked: true, Available: true, Volume: 0.8},
+				{Sink: "hdmi_out", Label: "HDMI", Available: true},
+				{Sink: "bluez_sink.AA_BB_CC_DD_EE_FF.a2dp_sink", Label: "Portable Speaker",
+					DelayMs: 40, Checked: true, Available: false},
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", view); err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+	out := buf.String()
+
+	for _, want := range []string{
+		`<details id="multi-output-members"`,
+		"Multi Output (2)",
+		// checked rows offer an uncheck, unchecked ones an check carrying the delay
+		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/disable"`,
+		`hx-post="/audio/multi_output/hdmi_out/enable"`,
+		// the enable reads the delay out of the row, whose lines hold it below
+		`delay_ms: parseInt(this.closest("li").querySelector("input[type=number]").value) || 0`,
+		// delay: editable while checked, by typing or by the 5 ms steppers
+		`hx-post="/audio/multi_output/alsa_output.pci-0000_00_10.0.analog-stereo/delay"`,
+		`value="150"`,
+		`>−</button>`,
+		`>+</button>`,
+		`delay_ms: Math.max(0, Math.min(1000, (parseInt(this.parentElement.querySelector("input").value) || 0) + 5))`,
+		`[appearance:textfield]`,
+		// volume of an output rides the output endpoint
+		`hx-post="/audio/outputs/alsa_output.pci-0000_00_10.0.analog-stereo/volume"`,
+		// the away output: grey, still checked, no volume slider, no delay post
+		"Portable Speaker",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, "opacity-60"); n != 1 {
+		t.Errorf("%d dimmed rows, want only the away output; out:\n%s", n, out)
+	}
+	// Every post that can carry a body must declare json-enc: the server
+	// answers 415 to anything but application/json.
+	const marker = `hx-post="/audio/multi_output/`
+	posts := 0
+	for from := 0; ; {
+		i := strings.Index(out[from:], marker)
+		if i < 0 {
+			break
+		}
+		at := from + i
+		from = at + len(marker)
+		posts++
+		tagStart := strings.LastIndex(out[:at], ">") + 1
+		if !strings.Contains(out[tagStart:at], `hx-ext="json-enc"`) {
+			t.Errorf("multi_output post without json-enc: %s", out[tagStart:strings.Index(out[at:], " ")+at])
+		}
+	}
+	if posts == 0 {
+		t.Error("no multi_output posts rendered")
+	}
+	// an unchecked output only carries its delay into the check: no steppers,
+	// no delay posts
+	unchecked := out[strings.Index(out, `title="hdmi_out"`):]
+	unchecked = unchecked[:strings.Index(unchecked, "</li>")]
+	for _, bad := range []string{"/delay", ">−</button>", ">+</button>"} {
+		if strings.Contains(unchecked, bad) {
+			t.Errorf("unchecked row must not contain %q:\n%s", bad, unchecked)
+		}
+	}
+	away := out[strings.Index(out, "Portable Speaker"):]
+	if strings.Contains(away[:strings.Index(away, "</li>")], "/volume") {
+		t.Error("away output must not offer a volume slider")
+	}
+}
+
+// The panel follows the choice: with another output as the default sink the
+// spoiler is not rendered at all — it would be noise over every other output.
+func TestMultiOutputTemplate_HiddenWhenNotDefault(t *testing.T) {
+	tmpl := LoadTemplates()
+	view := &AudioView{
+		DefaultSink: &AudioOutput{Name: "alsa_output.pci-0000_00_10.0.analog-stereo", Description: "Built-in Audio", Default: true},
+		MultiOutput: &MultiOutputView{
+			Sink:  "odio_multi",
+			Count: 1,
+			Rows: []MultiOutputRow{
+				{Sink: "alsa_output.pci-0000_00_10.0.analog-stereo", Label: "Built-in Audio", DelayMs: 150, Checked: true, Available: true},
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "section-pulseaudio", view); err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+
+	if strings.Contains(buf.String(), "multi-output-members") {
+		t.Error("multi output spoiler rendered while another sink is the default")
+	}
+}
+
 // TestConvertBluetooth verifies bluetooth conversion logic
 func TestConvertBluetooth(t *testing.T) {
 	t.Run("nil status returns nil", func(t *testing.T) {

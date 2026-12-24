@@ -33,6 +33,9 @@ type record struct {
 	Index uint32 `json:"index"`
 	Name  string `json:"name"`
 	Args  string `json:"args"`
+	// Restore is the default sink a takesDefault module replaced, handed
+	// back when it unloads; empty when the module does not take the default.
+	Restore string `json:"restore,omitempty"`
 }
 
 // openLedger reads the ledger at path; missing or unreadable, it starts empty.

@@ -41,11 +41,47 @@ func New(ctx context.Context, cfg *config.BluetoothConfig, buses *dbusx.Buses) (
 	return &backend, nil
 }
 
+// Start powers the adapter up when configured to. As the machine comes up the
+// radio may not be ready yet — bluetoothd still starting, the controller still
+// soft-blocked by rfkill — so a failed attempt keeps retrying in the
+// background instead of taking the process down.
 func (b *BluetoothBackend) Start() error {
 	if !b.powerOnStart {
 		return nil
 	}
-	return b.PowerUp()
+	b.startPowerOn(b.PowerUp, powerRetryInterval)
+	return nil
+}
+
+// powerRetryInterval is how long to wait between attempts to power the
+// adapter up at start.
+const powerRetryInterval = 5 * time.Second
+
+// startPowerOn tries powerUp once; a failure retries every `every` until it
+// succeeds or the backend closes.
+func (b *BluetoothBackend) startPowerOn(powerUp func() error, every time.Duration) {
+	err := powerUp()
+	if err == nil {
+		return
+	}
+	logger.Warn("[bluetooth] power on start: %v, retrying until the adapter is ready", err)
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-b.ctx.Done():
+				return
+			case <-t.C:
+				if err := powerUp(); err != nil {
+					logger.Debug("[bluetooth] power on start: %v", err)
+					continue
+				}
+				logger.Info("[bluetooth] adapter powered on at start")
+				return
+			}
+		}
+	}()
 }
 
 func (b *BluetoothBackend) syncAdapterState() {

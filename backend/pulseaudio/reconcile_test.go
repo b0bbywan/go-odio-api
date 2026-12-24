@@ -123,9 +123,17 @@ func TestPlan(t *testing.T) {
 			}
 
 			got := map[featureName][]moduleAction{}
-			for _, f := range buildFeatures(cfg, ServerPulse, hostAddrs(t, "192.168.1.42/24")) {
-				got[f.name] = f.plan(tt.owned, !tt.unwanted, def)
+			for _, f := range buildFeatures(cfg, ServerPulse, hostAddrs(t, "192.168.1.42/24"), nil) {
+				// as reconcileFeature passes them: the feature's own records,
+				// never another feature's.
+				own := slices.DeleteFunc(slices.Clone(tt.owned), func(r record) bool {
+					return !slices.ContainsFunc(f.modules, func(s moduleSpec) bool { return s.name == r.Name })
+				})
+				got[f.name] = f.plan(own, !tt.unwanted, def)
 			}
+			// The always-on group has its own contract below; this test is
+			// about the toggleable features.
+			delete(got, featureMultiOutput)
 
 			want := map[featureName][]moduleAction{
 				featureMono:        tt.wantMono,
@@ -144,5 +152,96 @@ func TestOrphanActions(t *testing.T) {
 	want := []moduleAction{restoreMaster, unload(30, remapModule), unload(21, tcpModule)}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("orphanActions =\n  %+v\nwant\n  %+v", got, want)
+	}
+}
+
+// The Multi Output group: one null sink taking the default, one optional
+// loopback per checked output, each held back by its own delay. The group is
+// always wanted: unchecking an output unloads just its loopback.
+func TestPlanMultiOutput(t *testing.T) {
+	const (
+		analogSink = "alsa_output.pci-0000_00_10.0.analog-stereo"
+		btSink     = "bluez_sink.00_11_22_33_44_55.a2dp_sink"
+		def        = "snapin"
+
+		nullModule = nullSinkModule
+		nullArgs   = "sink_name=" + multiSink + " sink_properties=device.description=Multi-output"
+	)
+	// as formatModuleArgs writes them: keys sorted, values with spaces quoted
+	loopArgs := func(sink, delay string) string {
+		return "latency_msec=" + delay +
+			" sink=" + sink +
+			` sink_input_properties="media.name=Multi-out:` + sink +
+			" media.role=music" +
+			" module-stream-restore.id=sink-input-by-application-name:odio-multi-" + sink +
+			`" source=` + multiSink + ".monitor"
+	}
+	loadNull := moduleAction{kind: actionLoad, module: nullModule, args: nullArgs, restore: def}
+	setMulti := moduleAction{kind: actionSetDefault, sink: multiSink}
+	loadLoop := func(sink, delay string) moduleAction {
+		return moduleAction{kind: actionLoad, module: loopModule, args: loopArgs(sink, delay), optional: true}
+	}
+	nullRec := record{Index: 40, Name: nullModule, Args: nullArgs, Restore: def}
+	loopRec := func(index uint32, sink, delay string) record {
+		return record{Index: index, Name: loopModule, Args: loopArgs(sink, delay)}
+	}
+	both := []record{nullRec, loopRec(41, analogSink, "150"), loopRec(42, btSink, "100")}
+	base := []MultiOutputMember{
+		{Sink: analogSink, DelayMs: 150},
+		{Sink: btSink, DelayMs: 100},
+	}
+
+	tests := []struct {
+		name  string
+		edit  func(*[]MultiOutputMember)
+		owned []record
+		want  []moduleAction
+	}{
+		{
+			name: "nothing owned loads the group",
+			want: []moduleAction{loadNull, setMulti, loadLoop(analogSink, "150"), loadLoop(btSink, "100")},
+		},
+		{
+			name:  "as specified",
+			owned: both,
+		},
+		{
+			name:  "delay changed reloads that loopback only",
+			edit:  func(m *[]MultiOutputMember) { (*m)[0].DelayMs = 175 },
+			owned: both,
+			want: []moduleAction{
+				{kind: actionUnload, module: loopModule, index: 41},
+				loadLoop(analogSink, "175"),
+			},
+		},
+		{
+			name:  "unchecked output unloads its loopback only",
+			edit:  func(m *[]MultiOutputMember) { *m = (*m)[:1] },
+			owned: both,
+			want:  []moduleAction{{kind: actionUnload, module: loopModule, index: 42}},
+		},
+		{
+			name:  "duplicate loopback unloaded",
+			owned: slices.Concat(both, []record{loopRec(43, analogSink, "150")}),
+			want:  []moduleAction{{kind: actionUnload, module: loopModule, index: 43}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			members := slices.Clone(base)
+			if tt.edit != nil {
+				tt.edit(&members)
+			}
+
+			f := multiOutputFeature(members)
+			if !f.alwaysOn {
+				t.Error("group feature is not always on")
+			}
+
+			got := f.plan(tt.owned, true, def)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("plan =\n  %+v\nwant\n  %+v", got, tt.want)
+			}
+		})
 	}
 }

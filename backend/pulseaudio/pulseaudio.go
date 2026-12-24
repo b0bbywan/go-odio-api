@@ -56,6 +56,7 @@ func (pa *PulseAudioBackend) start() error {
 	if pa.processing != nil {
 		changed := pa.processing.reconcile(pa.kind, pa.server.DefaultSinkName, interfaceAddrs(pa.processing.cfg.NetworkSink.Interfaces))
 		pa.notifyProcessing(changed)
+		pa.pinGroupStreams(pa.server.DefaultSinkName)
 	}
 
 	// Reloaded even when cached: on a reconnect, the server may have restarted.
@@ -217,6 +218,12 @@ func (pa *PulseAudioBackend) mergeClients(oldClients []AudioClient, sinks []*pro
 	newClients := make([]AudioClient, 0, len(sinks))
 	for _, s := range sinks {
 		client := pa.parseSinkInput(s)
+		// The group's own loopbacks are infrastructure: their streams feed
+		// the outputs they are named after and belong to the group, not to
+		// the client list.
+		if strings.HasPrefix(client.Name, multiStreamPrefix) {
+			continue
+		}
 		client = pa.updateOrAddClient(oldMap, client)
 		newClients = append(newClients, client)
 	}
@@ -356,6 +363,177 @@ func (pa *PulseAudioBackend) notifyProcessing(changed []ProcessingFeature) {
 	if len(changed) > 0 {
 		pa.notify(events.Event{Type: events.TypeAudioProcessing, Data: changed})
 	}
+}
+
+// reconcileProcessing re-applies the processing features against the cached
+// outputs, as after a sink appeared and a loopback to it can load again, and
+// re-pins the streams the group implies.
+func (pa *PulseAudioBackend) reconcileProcessing() {
+	if pa.processing == nil {
+		return
+	}
+	var defaultSink string
+	for _, o := range pa.outputCache.Load() {
+		if o.Default {
+			defaultSink = o.Name
+		}
+	}
+	changed := pa.processing.reconcile(pa.kind, defaultSink, interfaceAddrs(pa.processing.cfg.NetworkSink.Interfaces))
+	pa.notifyProcessing(changed)
+	pa.pinGroupStreams(defaultSink)
+}
+
+// refreshProcessing follows modules unloaded by someone else — the toggleable
+// features turn off — and then reconciles, which loads the always-on group's
+// modules again.
+func (pa *PulseAudioBackend) refreshProcessing() {
+	if pa.processing == nil {
+		return
+	}
+	pa.notifyProcessing(pa.processing.refresh())
+	pa.reconcileProcessing()
+}
+
+// snapcastApp is the application name of the multi-room clients' streams:
+// routing them is the room guard's job, never the group's.
+const snapcastApp = "Snapcast"
+
+// pinGroupStreams keeps the routing the group implies: each of its own
+// streams on the output it feeds, and — while the group is the default sink —
+// every other regular stream on the group. PulseAudio does not move streams
+// when the default changes, and a loopback left on another output plays it
+// there twice instead of where it belongs.
+func (pa *PulseAudioBackend) pinGroupStreams(defaultSink string) {
+	if pa.processing == nil {
+		return
+	}
+	inputs, err := pa.sinkInputs()
+	if err != nil {
+		logger.Debug("[pulseaudio] pin group streams: listing sink inputs: %v", err)
+		return
+	}
+	sinks, err := pa.sinks()
+	if err != nil {
+		logger.Debug("[pulseaudio] pin group streams: listing sinks: %v", err)
+		return
+	}
+	sinkName := make(map[uint32]string, len(sinks))
+	known := make(map[string]bool, len(sinks))
+	for _, s := range sinks {
+		sinkName[s.SinkIndex] = s.SinkName
+		known[s.SinkName] = true
+	}
+
+	for _, in := range inputs {
+		props := cloneProps(in.Properties)
+		var target string
+		switch media := props["media.name"]; {
+		case strings.HasPrefix(media, multiStreamPrefix):
+			target = strings.TrimPrefix(media, multiStreamPrefix)
+		case defaultSink == multiSink && props["application.name"] != snapcastApp:
+			target = multiSink
+		default:
+			continue
+		}
+		if !known[target] || sinkName[in.SinkIndex] == target {
+			continue
+		}
+		logger.Debug("[pulseaudio] pinning stream #%d to %s", in.SinkInputIndex, target)
+		if err := pa.moveSinkInput(in.SinkInputIndex, target); err != nil {
+			logger.Debug("[pulseaudio] pinning stream #%d: %v", in.SinkInputIndex, err)
+		}
+	}
+}
+
+// GetMultiOutput serves the group: the virtual sink and the outputs checked
+// into it, an empty membership until the first one is checked.
+func (pa *PulseAudioBackend) GetMultiOutput() (*MultiOutputInfo, error) {
+	if pa.processing == nil {
+		return nil, &DisabledError{Feature: "processing"}
+	}
+	return &MultiOutputInfo{Sink: multiSink, Outputs: pa.processing.multiMembers()}, nil
+}
+
+// EnableMultiOutput checks an output into the group. Re-checking just updates
+// the delay, so a repeated call is never an error.
+func (pa *PulseAudioBackend) EnableMultiOutput(sink string, delayMs int) error {
+	if pa.processing == nil {
+		return &DisabledError{Feature: "processing"}
+	}
+	members := slices.Clone(pa.processing.multiMembers())
+	member := MultiOutputMember{Sink: sink, DelayMs: delayMs}
+	if o, ok := pa.GetOutput(sink); ok {
+		member.Description = o.Description
+	}
+	found := false
+	for i, m := range members {
+		if m.Sink == sink {
+			if member.Description == "" {
+				member.Description = m.Description
+			}
+			members[i] = member
+			found = true
+		}
+	}
+	if !found {
+		members = append(members, member)
+	}
+	return pa.applyMultiOutput(members)
+}
+
+// DisableMultiOutput unchecks an output; unchecking one that is not in is a
+// no-op, never an error for the UI to surface.
+func (pa *PulseAudioBackend) DisableMultiOutput(sink string) error {
+	if pa.processing == nil {
+		return &DisabledError{Feature: "processing"}
+	}
+	members := pa.processing.multiMembers()
+	if !slices.ContainsFunc(members, func(m MultiOutputMember) bool { return m.Sink == sink }) {
+		return nil
+	}
+	return pa.applyMultiOutput(slices.DeleteFunc(slices.Clone(members), func(m MultiOutputMember) bool {
+		return m.Sink == sink
+	}))
+}
+
+// SetMultiOutputDelay moves a checked output's delay, keeping its place in
+// the group.
+func (pa *PulseAudioBackend) SetMultiOutputDelay(sink string, delayMs int) error {
+	if pa.processing == nil {
+		return &DisabledError{Feature: "processing"}
+	}
+	members := slices.Clone(pa.processing.multiMembers())
+	found := false
+	for i, m := range members {
+		if m.Sink == sink {
+			members[i].DelayMs = delayMs
+			found = true
+		}
+	}
+	if !found {
+		return &NotFoundError{Resource: "multi output", Name: sink}
+	}
+	return pa.applyMultiOutput(members)
+}
+
+// applyMultiOutput stores members as the group's membership and reconciles
+// against the cached default sink.
+func (pa *PulseAudioBackend) applyMultiOutput(members []MultiOutputMember) error {
+	var defaultSink string
+	for _, o := range pa.outputCache.Load() {
+		if o.Default {
+			defaultSink = o.Name
+		}
+	}
+	changed, err := pa.processing.setMultiOutput(members, pa.kind, defaultSink,
+		interfaceAddrs(pa.processing.cfg.NetworkSink.Interfaces))
+	pa.notifyProcessing(changed)
+	if err == nil && len(changed) == 0 {
+		// Membership changed but the group's state did not: the panel still
+		// needs the event that makes it re-render.
+		pa.notify(events.Event{Type: events.TypeAudioProcessing})
+	}
+	return err
 }
 
 func (pa *PulseAudioBackend) notify(e events.Event) {
@@ -851,15 +1029,19 @@ func (pa *PulseAudioBackend) ProcessingEnabled() bool {
 }
 
 // ListProcessing returns each processing feature's state, none until the
-// first reconcile.
+// first reconcile. The Multi Output group is left out: it is an output with
+// its own panel, not a toggle.
 func (pa *PulseAudioBackend) ListProcessing() ([]ProcessingFeature, error) {
 	if pa.processing == nil {
 		return nil, &DisabledError{Feature: "processing"}
 	}
-	if features := pa.processing.state.Load(); features != nil {
-		return features, nil
+	features := pa.processing.state.Load()
+	if features == nil {
+		return []ProcessingFeature{}, nil
 	}
-	return []ProcessingFeature{}, nil
+	return slices.DeleteFunc(slices.Clone(features), func(f ProcessingFeature) bool {
+		return f.Name == featureMultiOutput
+	}), nil
 }
 
 func (pa *PulseAudioBackend) ProcessingUpdatedAt() time.Time {

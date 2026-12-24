@@ -127,7 +127,7 @@ A service already in the list is replaced as a whole, the others are added at th
 |---|---|
 | Server | `GET /server` |
 | MPRIS | `GET /players`, `/players/{player}/{cover,tracklist}`, `POST /players/{player}/{play,pause,play_pause,stop,next,previous,seek,position,volume,loop,shuffle}`, `POST /players/{player}/tracklist/{add,goto,remove}` |
-| PulseAudio | `GET /audio`, `/audio/{server,clients,outputs,cookie,processing}`, `POST /audio/server/{mute,volume}`, `/audio/{clients,outputs}/{id}/{mute,volume}`, `/audio/outputs/{id}/default`, `/audio/processing/{feature}/{enable,disable}` |
+| PulseAudio | `GET /audio`, `/audio/{server,clients,outputs,cookie,processing,multi_output}`, `POST /audio/server/{mute,volume}`, `/audio/{clients,outputs}/{id}/{mute,volume}`, `/audio/outputs/{id}/default`, `/audio/processing/{feature}/{enable,disable}`, `POST /audio/multi_output/{output}/{enable,disable,delay}` |
 | systemd | `GET /services`, `POST /services/{scope}/{unit}/{start,stop,restart,enable,disable}` |
 | Apps | `/apps/{name}/…`, a service's web app, see `proxy` |
 | Bluetooth | `GET /bluetooth`, `/bluetooth/devices`, `POST /bluetooth/{power_up,power_down,pairing_mode,scan,scan/stop,connect,disconnect}` |

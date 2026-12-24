@@ -43,7 +43,8 @@ func (f *fakeServer) loadModule(name, args string) (uint32, error) {
 	}
 	f.next++
 	f.mods = append(f.mods, module(f.next, name, args))
-	if name == remapModule {
+	switch name {
+	case remapModule, nullSinkModule:
 		parsed, _ := parseModuleArgs(args)
 		f.sinks = append(f.sinks, parsed["sink_name"])
 	}
@@ -62,7 +63,7 @@ func (f *fakeServer) unloadModule(index uint32) error {
 	if i < 0 {
 		return errors.New("no such module")
 	}
-	if f.mods[i].ModuleName == remapModule {
+	if f.mods[i].ModuleName == remapModule || f.mods[i].ModuleName == nullSinkModule {
 		parsed, _ := parseModuleArgs(f.mods[i].ModuleArgs)
 		f.removeSink(parsed["sink_name"])
 	}
@@ -90,6 +91,9 @@ func (f *fakeServer) setDefaultSink(name string) error {
 const (
 	hwSink   = workaroundMaster
 	monoArgs = "channel_map=mono channels=1 master=" + hwSink + " sink_name=mono sink_properties=device.description=Mono"
+
+	nullSinkModule = "module-null-sink"
+	loopModule     = "module-loopback"
 )
 
 func newTestProcessing(t *testing.T, srv moduleServer, mono, networkSink bool) *processing {
@@ -101,9 +105,10 @@ func newTestProcessing(t *testing.T, srv moduleServer, mono, networkSink bool) *
 	return newProcessing(cfg, srv)
 }
 
-// reopen is a new odio on the same server and ledger, with cfg.
+// reopen is a new odio on the same server, ledger and state, with cfg.
 func reopen(p *processing, cfg *config.ProcessingConfig) *processing {
 	cfg.LedgerFile = p.cfg.LedgerFile
+	cfg.MultiStateFile = p.cfg.MultiStateFile
 	return newProcessing(cfg, p.srv)
 }
 
@@ -152,13 +157,15 @@ var (
 	disabled = ProcessingFeature{State: stateDisabled}
 )
 
-func TestNewProcessing_NothingEnabled(t *testing.T) {
+// The always-on group makes processing itself always present: with every
+// toggle off it still manages the group's sink.
+func TestNewProcessing_AlwaysManaged(t *testing.T) {
 	cfg := processingCfg()
 	cfg.Mono.Enabled = false
 	cfg.NetworkSink.Enabled = false
 
-	if p := newProcessing(cfg, nil); p != nil {
-		t.Errorf("newProcessing = %+v, want nil", p)
+	if p := newProcessing(cfg, nil); p == nil {
+		t.Error("newProcessing = nil, want the group managed")
 	}
 	if p := newProcessing(nil, nil); p != nil {
 		t.Errorf("newProcessing(nil) = %+v, want nil", p)
@@ -171,13 +178,21 @@ func TestReconcile_LoadsMonoOnTheDefaultSink(t *testing.T) {
 
 	changed := reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "load "+remapModule+" "+monoArgs, "default mono")
+	// mono takes the default, then the always-on group takes it over.
+	assertCalls(t, srv,
+		"load "+remapModule+" "+monoArgs, "default mono",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 	assertStatus(t, p, featureMono, active)
 	assertOwned(t, p, featureMono, record{Index: 101, Name: remapModule, Args: monoArgs})
-	if srv.def != "mono" {
-		t.Errorf("default sink = %s, want mono", srv.def)
+	if srv.def != multiSink {
+		t.Errorf("default sink = %s, want %s", srv.def, multiSink)
 	}
-	want := []ProcessingFeature{{Name: featureMono, State: stateActive}, {Name: featureNetworkSink, State: stateDisabled}}
+	want := []ProcessingFeature{
+		{Name: featureMono, State: stateActive},
+		{Name: featureNetworkSink, State: stateDisabled},
+		{Name: featureMultiOutput, State: stateActive},
+	}
 	if !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed = %v, want %v", changed, want)
 	}
@@ -202,9 +217,15 @@ func TestReconcile_LoadsZeroconfDiscoverAlone(t *testing.T) {
 
 	changed := reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "load module-zeroconf-discover ")
+	assertCalls(t, srv,
+		"load module-zeroconf-discover ",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 	assertOwned(t, p, featureZeroconfDiscover, record{Index: 101, Name: "module-zeroconf-discover", Args: ""})
-	want := []ProcessingFeature{{Name: featureZeroconfDiscover, State: stateActive}}
+	want := []ProcessingFeature{
+		{Name: featureZeroconfDiscover, State: stateActive},
+		{Name: featureMultiOutput, State: stateActive},
+	}
 	if !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed = %v, want %v", changed, want)
 	}
@@ -223,7 +244,8 @@ func TestReconcile_IgnoresForeignModules(t *testing.T) {
 
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv)
+	// The foreign modules stay untouched; only the group loads.
+	assertCalls(t, srv, "load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink)
 	assertStatus(t, p, featureMono, disabled)
 	assertStatus(t, p, featureNetworkSink, disabled)
 
@@ -241,7 +263,10 @@ func TestReconcile_PortHeldByForeignModule(t *testing.T) {
 
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "load "+tcpModule+" "+tcpArgs)
+	assertCalls(t, srv,
+		"load "+tcpModule+" "+tcpArgs,
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 	assertStatus(t, p, featureNetworkSink, ProcessingFeature{State: stateError, Error: "module initialization failed"})
 }
 
@@ -256,9 +281,11 @@ func TestReconcile_RestoresAfterServerRestart(t *testing.T) {
 	assertCalls(t, srv,
 		"load "+remapModule+" "+monoArgs, "default mono",
 		"load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
 	)
 	assertStatus(t, p, featureMono, active)
 	assertStatus(t, p, featureNetworkSink, active)
+	assertStatus(t, p, featureMultiOutput, active)
 }
 
 func TestReconcile_OdioRestartKeepsItsModules(t *testing.T) {
@@ -306,7 +333,8 @@ func TestReconcile_ConfigChangedBetweenRuns(t *testing.T) {
 
 	args := "auth-ip-acl=127.0.0.1;192.168.1.0/24 port=4714"
 	assertCalls(t, srv, "unload 101", "load "+tcpModule+" "+args)
-	assertOwned(t, p, featureNetworkSink, record{Index: 102, Name: zeroconfModule}, record{Index: 103, Name: tcpModule, Args: args})
+	// 103 is the group's sink, loaded after the network sink's modules.
+	assertOwned(t, p, featureNetworkSink, record{Index: 102, Name: zeroconfModule}, record{Index: 104, Name: tcpModule, Args: args})
 	assertStatus(t, p, featureNetworkSink, active)
 }
 
@@ -321,12 +349,17 @@ func TestReconcile_UnloadsFeatureRemovedFromConfig(t *testing.T) {
 	p = reopen(p, cfg)
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "default "+hwSink, "unload 101")
+	// The group holds the default, so mono just unloads.
+	assertCalls(t, srv, "unload 101")
 	if _, ok := openLedger(p.ledger.path).features[featureMono]; ok {
 		t.Error("mono still in the ledger")
 	}
-	if got := p.state.Load(); len(got) != 1 || got[0].Name != featureNetworkSink {
-		t.Errorf("state = %+v, want the network sink alone", got)
+	want := []ProcessingFeature{
+		{Name: featureNetworkSink, State: stateDisabled},
+		{Name: featureMultiOutput, State: stateActive},
+	}
+	if got := p.state.Load(); !reflect.DeepEqual(got, want) {
+		t.Errorf("state = %+v, want %v", got, want)
 	}
 }
 
@@ -342,7 +375,7 @@ func TestReconcile_UnloadsMonoWhenMasterGone(t *testing.T) {
 	p = reopen(p, cfg)
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "default "+hwSink, "unload 101")
+	assertCalls(t, srv, "unload 101")
 	assertOwned(t, p, featureMono)
 }
 
@@ -360,6 +393,7 @@ func TestReconcile_ReloadsDriftedMono(t *testing.T) {
 	assertCalls(t, srv,
 		"default "+hwSink, "unload 30",
 		"load "+remapModule+" "+monoArgs, "default mono",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
 	)
 	assertStatus(t, p, featureMono, active)
 	assertOwned(t, p, featureMono, record{Index: 101, Name: remapModule, Args: monoArgs})
@@ -372,7 +406,10 @@ func TestReconcile_LoadFailure(t *testing.T) {
 
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "load "+tcpModule+" "+tcpArgs)
+	assertCalls(t, srv,
+		"load "+tcpModule+" "+tcpArgs,
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 	assertStatus(t, p, featureNetworkSink, ProcessingFeature{State: stateError, Error: "module initialization failed"})
 }
 
@@ -383,7 +420,10 @@ func TestReconcile_OptionalLoadFailureOnlyWarns(t *testing.T) {
 
 	reconcile(t, p, ServerPulse)
 
-	assertCalls(t, srv, "load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ")
+	assertCalls(t, srv,
+		"load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 	assertStatus(t, p, featureNetworkSink, active)
 }
 
@@ -408,7 +448,7 @@ func TestReconcile_FeatureErrorWhileDisabled(t *testing.T) {
 
 	reconcile(t, p, ServerPipeWire)
 
-	assertCalls(t, srv)
+	assertCalls(t, srv, "load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink)
 	assertStatus(t, p, featureNetworkSink, disabled)
 }
 
@@ -436,10 +476,11 @@ func TestRefresh_ExternalUnloadTurnsOff(t *testing.T) {
 	}
 	assertStatus(t, p, featureNetworkSink, disabled)
 
-	// the server restarts: nothing comes back
+	// the server restarts: the toggleable features stay off (the toggle is
+	// recorded), the always-on group comes back
 	srv.restart()
 	reconcile(t, p, ServerPulse)
-	assertCalls(t, srv)
+	assertCalls(t, srv, "load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink)
 }
 
 func TestRefresh_MasterLossTurnsMonoOff(t *testing.T) {
@@ -491,7 +532,10 @@ func TestSet_TogglesOneFeature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set error: %v", err)
 	}
-	assertCalls(t, srv, "load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ")
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+		"load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ",
+	)
 	if want := []ProcessingFeature{{Name: featureNetworkSink, State: stateActive}}; !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed = %v, want %v", changed, want)
 	}
@@ -500,7 +544,10 @@ func TestSet_TogglesOneFeature(t *testing.T) {
 	// the intention sticks: a server restart brings it back
 	srv.restart()
 	reconcile(t, p, ServerPulse)
-	assertCalls(t, srv, "load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ")
+	assertCalls(t, srv,
+		"load "+tcpModule+" "+tcpArgs, "load "+zeroconfModule+" ",
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+	)
 }
 
 // Within a session, a toggle wins over onBoot across an odio restart.
@@ -559,6 +606,7 @@ func TestSet_Errors(t *testing.T) {
 		srv := newFakeServer(hwSink)
 		p := newTestProcessing(t, srv, false, false)
 		reconcile(t, p, ServerPulse)
+		srv.calls = nil
 		srv.failList = errors.New("connection closed")
 
 		if _, err := set(t, p, featureMono, true, ServerPulse); err == nil {
@@ -577,12 +625,20 @@ func TestEnableProcessing_MonoOnCachedDefault(t *testing.T) {
 	pa.outputCache.Store([]AudioOutput{{Name: "alsa_output.hdmi"}, {Name: hwSink, Default: true}})
 	pa.processing = newTestProcessing(t, srv, false, false)
 	reconcile(t, pa.processing, ServerPulse)
+	// drain the group's own activation event
+	select {
+	case <-pa.events:
+	default:
+	}
 
 	if err := pa.EnableProcessing("mono"); err != nil {
 		t.Fatalf("EnableProcessing error: %v", err)
 	}
 
-	assertCalls(t, srv, "load "+remapModule+" "+monoArgs, "default mono")
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink,
+		"load "+remapModule+" "+monoArgs, "default mono",
+	)
 	want := events.Event{
 		Type: events.TypeAudioProcessing,
 		Data: []ProcessingFeature{{Name: featureMono, State: stateActive}},
@@ -611,5 +667,239 @@ func TestProcessing_Disabled(t *testing.T) {
 	}
 	if _, err := pa.ListProcessing(); !errors.As(err, &disabled) {
 		t.Errorf("ListProcessing error = %v, want a DisabledError", err)
+	}
+}
+
+// multiMembers is the group as the tests configure it: the collector's feed,
+// the DAC and the Bluetooth output.
+func multiMembers() []MultiOutputMember {
+	return []MultiOutputMember{
+		{Sink: "snapin", DelayMs: 0},
+		{Sink: analogSinkName, DelayMs: 150},
+		{Sink: btSinkName, DelayMs: 100},
+	}
+}
+
+// newMultiProcessing is processing with every toggle off and the group seeded
+// with multiMembers, as the UI's checks would leave it.
+func newMultiProcessing(t *testing.T, srv moduleServer) *processing {
+	t.Helper()
+	cfg := processingCfg()
+	cfg.Mono.Enabled = false
+	cfg.NetworkSink.Enabled = false
+	cfg.LedgerFile = ledgerPath(t)
+	cfg.MultiStateFile = statePath(t)
+	saveMultiState(cfg.MultiStateFile, multiMembers())
+	return newProcessing(cfg, srv)
+}
+
+const (
+	analogSinkName = "alsa_output.pci-0000_00_10.0.analog-stereo"
+	btSinkName     = "bluez_sink.00_11_22_33_44_55.a2dp_sink"
+
+	nullSinkArgs = "sink_name=" + multiSink + " sink_properties=device.description=Multi-output"
+)
+
+func multiLoopArgs(sink, delay string) string {
+	return "latency_msec=" + delay +
+		" sink=" + sink +
+		` sink_input_properties="media.name=Multi-out:` + sink +
+		" media.role=music" +
+		" module-stream-restore.id=sink-input-by-application-name:odio-multi-" + sink +
+		`" source=` + multiSink + ".monitor"
+}
+
+func TestReconcile_LoadsMultiOutputGroup(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newMultiProcessing(t, srv)
+
+	changed := reconcile(t, p, ServerPulse)
+
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs,
+		"default "+multiSink,
+		"load "+loopModule+" "+multiLoopArgs("snapin", "1"),
+		"load "+loopModule+" "+multiLoopArgs(analogSinkName, "150"),
+		"load "+loopModule+" "+multiLoopArgs(btSinkName, "100"),
+	)
+	if want := []ProcessingFeature{{Name: featureMultiOutput, State: stateActive}}; !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed = %v, want %v", changed, want)
+	}
+	assertStatus(t, p, featureMultiOutput, active)
+	// recorded as on: the ledger never reads "off" for an always-on feature
+	if e := openLedger(p.ledger.path).features[featureMultiOutput]; e == nil || !e.Loaded {
+		t.Errorf("ledger entry = %+v, want loaded=true", e)
+	}
+	if srv.def != multiSink {
+		t.Errorf("default sink = %s, want %s", srv.def, multiSink)
+	}
+	if again := reconcile(t, p, ServerPulse); again != nil {
+		t.Errorf("second reconcile changed %v, want nothing", again)
+	}
+}
+
+// An output that is away fails its optional loopback; the group plays on the
+// outputs that are there.
+func TestReconcile_MultiOutputMissingOutputOnlyWarns(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	srv.failLoad = map[string]error{loopModule: errors.New("no such entity")}
+	p := newMultiProcessing(t, srv)
+
+	reconcile(t, p, ServerPulse)
+
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// A loopback unloaded by someone else does not turn the group off: it is
+// optional, and the next reconcile loads it again.
+func TestReconcile_MultiOutputLoopbackComesBack(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newMultiProcessing(t, srv)
+	reconcile(t, p, ServerPulse)
+	// the Bluetooth sink went away with its loopback
+	srv.mods = slices.DeleteFunc(srv.mods, func(m *proto.GetModuleInfoReply) bool {
+		return m.ModuleName == loopModule && m.ModuleArgs == multiLoopArgs(btSinkName, "100")
+	})
+	srv.calls = nil
+
+	if changed := p.refresh(); changed != nil {
+		t.Errorf("refresh changed %v, want nothing for an optional loss", changed)
+	}
+	assertStatus(t, p, featureMultiOutput, active)
+
+	reconcile(t, p, ServerPulse)
+	assertCalls(t, srv, "load "+loopModule+" "+multiLoopArgs(btSinkName, "100"))
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// Losing the required null sink turns the group off; a server restart, where
+// reconcile runs before anyone reports the loss, brings the whole group back.
+func TestReconcile_MultiOutputAfterServerRestart(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newMultiProcessing(t, srv)
+	reconcile(t, p, ServerPulse)
+	srv.restart()
+	srv.calls = nil
+
+	reconcile(t, p, ServerPulse)
+
+	assertCalls(t, srv,
+		"load "+nullSinkModule+" "+nullSinkArgs,
+		"default "+multiSink,
+		"load "+loopModule+" "+multiLoopArgs("snapin", "1"),
+		"load "+loopModule+" "+multiLoopArgs(analogSinkName, "150"),
+		"load "+loopModule+" "+multiLoopArgs(btSinkName, "100"),
+	)
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// An external unload of the group's sink is not a turn-off: refresh leaves
+// the always-on group wanted, and the reconcile that follows reloads it.
+func TestRefresh_MultiOutputNullSinkLossReloads(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	p := newMultiProcessing(t, srv)
+	reconcile(t, p, ServerPulse)
+	srv.mods = slices.DeleteFunc(srv.mods, func(m *proto.GetModuleInfoReply) bool {
+		return m.ModuleName == nullSinkModule
+	})
+	srv.calls = nil
+
+	if changed := p.refresh(); changed != nil {
+		t.Errorf("refresh changed = %v, want nothing for the always-on group", changed)
+	}
+	assertStatus(t, p, featureMultiOutput, active)
+
+	reconcile(t, p, ServerPulse)
+	assertCalls(t, srv, "load "+nullSinkModule+" "+nullSinkArgs, "default "+multiSink)
+	assertStatus(t, p, featureMultiOutput, active)
+}
+
+// The group has no toggle: its outputs are checked in and out instead.
+func TestSet_MultiOutputHasNoToggle(t *testing.T) {
+	p := newMultiProcessing(t, newFakeServer(hwSink))
+
+	var notFound *NotFoundError
+	if _, err := set(t, p, featureMultiOutput, false, ServerPulse); !errors.As(err, &notFound) {
+		t.Errorf("set error = %v, want a NotFoundError", err)
+	}
+}
+
+// The membership operations: checking outputs in and out, moving delays, and
+// the rejections they must not turn into UI errors.
+func TestMultiOutput_MembershipOperations(t *testing.T) {
+	srv := newFakeServer(hwSink)
+	pa := &PulseAudioBackend{events: make(chan events.Event, 16), kind: ServerPulse}
+	pa.outputCache.Store([]AudioOutput{
+		{Name: "snapin", Description: "MultiRoom"},
+		{Name: analogSinkName, Description: "Built-in Audio Analog Stereo"},
+		{Name: hwSink, Default: true},
+	})
+	pa.processing = newMultiProcessing(t, srv)
+
+	members := func() []MultiOutputMember {
+		t.Helper()
+		info, err := pa.GetMultiOutput()
+		if err != nil {
+			t.Fatalf("GetMultiOutput error: %v", err)
+		}
+		return info.Outputs
+	}
+
+	// uncheck: the Bluetooth output leaves, the rest stay
+	if err := pa.DisableMultiOutput(btSinkName); err != nil {
+		t.Fatalf("DisableMultiOutput error: %v", err)
+	}
+	if got := len(members()); got != 2 {
+		t.Errorf("members = %v, want 2", members())
+	}
+	// unchecking it again is a no-op, never an error for the UI
+	if err := pa.DisableMultiOutput(btSinkName); err != nil {
+		t.Errorf("second DisableMultiOutput error: %v", err)
+	}
+
+	// a checked output's delay moves
+	if err := pa.SetMultiOutputDelay(analogSinkName, 175); err != nil {
+		t.Fatalf("SetMultiOutputDelay error: %v", err)
+	}
+	if m := members(); m[1].DelayMs != 175 || m[1].Sink != analogSinkName {
+		t.Errorf("member = %+v, want the analog output at 175", m[1])
+	}
+
+	// a delay on an output that is not in is a 404 for the API
+	var notFound *NotFoundError
+	if err := pa.SetMultiOutputDelay(btSinkName, 100); !errors.As(err, &notFound) {
+		t.Errorf("SetMultiOutputDelay error = %v, want a NotFoundError", err)
+	}
+
+	// checking in takes the label from the output list
+	if err := pa.EnableMultiOutput(analogSinkName, 40); err != nil {
+		t.Fatalf("EnableMultiOutput error: %v", err)
+	}
+	m := members()
+	if len(m) != 2 {
+		t.Fatalf("members = %v, want still 2 after a re-check", m)
+	}
+	if m[1].DelayMs != 40 || m[1].Description != "Built-in Audio Analog Stereo" {
+		t.Errorf("member = %+v, want delay 40 with its label", m[1])
+	}
+
+	// an output not in the list joins anyway: it is away, grey until then
+	if err := pa.EnableMultiOutput("hdmi_out", 30); err != nil {
+		t.Fatalf("EnableMultiOutput error: %v", err)
+	}
+	if m = members(); len(m) != 3 || m[2].Sink != "hdmi_out" || m[2].DelayMs != 30 {
+		t.Errorf("members = %v, want hdmi_out at 30", m)
+	}
+
+	// validation failures are rejections, not server faults
+	var validErr *ValidationError
+	if err := pa.EnableMultiOutput("", 0); !errors.As(err, &validErr) {
+		t.Errorf("empty sink error = %v, want a ValidationError", err)
+	}
+	if err := pa.EnableMultiOutput(multiSink, 0); !errors.As(err, &validErr) {
+		t.Errorf("self-check error = %v, want a ValidationError", err)
+	}
+	if err := pa.EnableMultiOutput("tv", maxMultiDelayMs+1); !errors.As(err, &validErr) {
+		t.Errorf("delay range error = %v, want a ValidationError", err)
 	}
 }

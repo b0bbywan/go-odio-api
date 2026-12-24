@@ -129,7 +129,7 @@ func (s *Server) register(b *backend.Backend) {
 
 	// pulse routes
 	if b.Pulse != nil {
-		s.registerPulseRoutes(b.Pulse)
+		s.registerPulseRoutes(b.Pulse, b.Bluetooth)
 	}
 
 	// systemd routes

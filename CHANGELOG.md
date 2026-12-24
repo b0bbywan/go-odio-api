@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- PulseAudio: Multi Output plays every checked output at once: a null
+  sink collects the sources and each output gets its own loopback from
+  its monitor, held back by its delay so the faster outputs wait for the
+  slower ones. The group is always there — it is an output, not a
+  processing toggle.
+- API: `GET /audio/multi_output` lists the group and its membership;
+  `POST /audio/multi_output/{output}/{enable,disable,delay}` checks
+  outputs in and out and moves their delays. Membership lives in the
+  state dir, so a reboot keeps the group as it was left; an output that
+  is away stays checked and joins again when it returns.
+- API: an away Bluetooth output is labelled from the paired device list,
+  since PulseAudio drops the sink's description with the sink.
+- UI: under Default Sink, Multi Output shows its panel while it is the
+  default sink — a check, the output's volume and a delay in ms per
+  row, an away output grey; the group's own streams are no longer
+  listed among the active clients.
+- Bluetooth: `powerOnStart` no longer takes the process down when the
+  adapter is not ready as the machine comes up; it retries in the
+  background until it is.
+
 ## 0.19.5 — Your Services' Web Apps
 
 _2026-12-24_

@@ -14,7 +14,8 @@ const (
 )
 
 // moduleAction is one step on the server: load module with args, unload the
-// module at index, or make sink the default.
+// module at index, or make sink the default. restore is the default sink a
+// takesDefault load replaces, handed back when it unloads.
 type moduleAction struct {
 	kind     actionKind
 	module   string
@@ -22,54 +23,70 @@ type moduleAction struct {
 	index    uint32
 	sink     string
 	optional bool // a failure only warns
+	restore  string
 }
 
 // plan returns what to unload then load so that, among the modules odio
-// owns, f's are loaded as specified when wanted, and none otherwise.
+// owns, f's are the ones loaded as specified when wanted, and none otherwise.
 // defaultSink is the server's current one.
 func (f feature) plan(owned []record, want bool, defaultSink string) []moduleAction {
 	var actions []moduleAction
-	for _, s := range f.modules {
-		actions = append(actions, s.actions(owned, want, defaultSink)...)
-	}
-	return actions
-}
 
-// actions keeps the first owned instance without drift when wanted, and
-// unloads every other one: drifted ones are reloaded. A sink taking the
-// default takes it after load.
-func (s moduleSpec) actions(owned []record, want bool, defaultSink string) []moduleAction {
-	var actions []moduleAction
-	kept := false
+	// Each spec claims the first owned instance of its module without drift,
+	// so a feature may load the same module name more than once. Every other
+	// instance, drifted, a duplicate, or of a spec gone from the config, is
+	// stale and gets unloaded.
+	kept := make([]bool, len(f.modules))
 	for _, r := range owned {
-		if r.Name != s.name {
-			continue
-		}
-		if want && !kept && !s.drifted(r.Args) {
-			kept = true
-			continue
+		if want {
+			keep := false
+			for i, s := range f.modules {
+				if !kept[i] && r.Name == s.name && !s.drifted(r.Args) {
+					kept[i] = true
+					keep = true
+					break
+				}
+			}
+			if keep {
+				continue
+			}
 		}
 		var unload []moduleAction
 		unload, defaultSink = unloadActions(r, defaultSink)
 		actions = append(actions, unload...)
 	}
-	if !want || kept {
+	if !want {
 		return actions
 	}
 
-	args := s.args
-	if s.takesDefault && defaultSink != "" {
-		args = maps.Clone(args)
-		args["master"] = defaultSink
-	}
-	actions = append(actions, moduleAction{
-		kind:     actionLoad,
-		module:   s.name,
-		args:     formatModuleArgs(args),
-		optional: s.optional,
-	})
-	if s.takesDefault {
-		actions = append(actions, moduleAction{kind: actionSetDefault, sink: s.args["sink_name"]})
+	// A sink taking the default takes it after load; one playing into the
+	// default is loaded with it as its master.
+	for i, s := range f.modules {
+		if kept[i] {
+			continue
+		}
+		args := s.args
+		master := s.intoDefault && defaultSink != ""
+		if master {
+			args = maps.Clone(args)
+			args["master"] = defaultSink
+		}
+		// Without a master to hand the default back to, the load remembers
+		// which sink it replaced.
+		var restore string
+		if s.takesDefault && defaultSink != "" && !master {
+			restore = defaultSink
+		}
+		actions = append(actions, moduleAction{
+			kind:     actionLoad,
+			module:   s.name,
+			args:     formatModuleArgs(args),
+			optional: s.optional,
+			restore:  restore,
+		})
+		if s.takesDefault {
+			actions = append(actions, moduleAction{kind: actionSetDefault, sink: s.args["sink_name"]})
+		}
 	}
 	return actions
 }
@@ -86,13 +103,20 @@ func orphanActions(owned []record, defaultSink string) []moduleAction {
 }
 
 // unloadActions unloads r. A sink still the default first hands it back to
-// the master it was loaded on; the default sink after is returned.
+// the master it was loaded on, or the default it replaced; the default sink
+// after is returned.
 func unloadActions(r record, defaultSink string) ([]moduleAction, string) {
 	var actions []moduleAction
 	args, _ := parseModuleArgs(r.Args)
-	if master := args["master"]; master != "" && defaultSink == args["sink_name"] {
-		actions = append(actions, moduleAction{kind: actionSetDefault, sink: master, optional: true})
-		defaultSink = master
+	if defaultSink == args["sink_name"] {
+		handback := args["master"]
+		if handback == "" {
+			handback = r.Restore
+		}
+		if handback != "" && handback != args["sink_name"] {
+			actions = append(actions, moduleAction{kind: actionSetDefault, sink: handback, optional: true})
+			defaultSink = handback
+		}
 	}
 	actions = append(actions, moduleAction{kind: actionUnload, module: r.Name, index: r.Index})
 	return actions, defaultSink

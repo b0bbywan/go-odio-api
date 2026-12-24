@@ -96,10 +96,10 @@ func (s *Server) registerLogin1Routes(b *login1.Login1Backend) {
 	)
 }
 
-func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
+func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend, bt *bluetooth.BluetoothBackend) {
 	s.mux.HandleFunc(
 		"GET /audio",
-		AudioHandler(b),
+		AudioHandler(b, bt),
 	)
 	s.mux.HandleFunc(
 		"GET /audio/cookie",
@@ -159,6 +159,32 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 		s.mux.HandleFunc(
 			"POST /audio/processing/{feature}/disable",
 			withProcessing(b.DisableProcessing),
+		)
+		// The Multi Output group: always there, membership by output.
+		s.mux.HandleFunc(
+			"GET /audio/multi_output",
+			JSONHandler(func(w http.ResponseWriter, r *http.Request) (any, error) {
+				multi, err := b.GetMultiOutput()
+				if err != nil {
+					return nil, err
+				}
+				enrichMultiOutput(multi, deviceNames(bt))
+				return multi, nil
+			}),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/enable",
+			MultiOutputEnableHandler(b),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/disable",
+			withOutput(b, func(w http.ResponseWriter, r *http.Request, output string) {
+				handleAudioError(w, b.DisableMultiOutput(output))
+			}),
+		)
+		s.mux.HandleFunc(
+			"POST /audio/multi_output/{output}/delay",
+			MultiOutputDelayHandler(b),
 		)
 	}
 }

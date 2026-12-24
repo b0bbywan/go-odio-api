@@ -1,6 +1,9 @@
 package bluetooth
 
 import (
+	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +21,51 @@ func newTestBackend() *BluetoothBackend {
 
 func (b *BluetoothBackend) seedStatus(s BluetoothStatus) {
 	b.statusCache.Store(s)
+}
+
+// A power-on that fails at start — the adapter not ready as the machine comes
+// up — keeps retrying until it succeeds, without blocking the caller.
+func TestStartPowerOn_RetriesUntilReady(t *testing.T) {
+	b := newTestBackend()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b.ctx = ctx
+
+	var calls atomic.Int32
+	done := make(chan struct{})
+	b.startPowerOn(func() error {
+		if calls.Add(1) < 3 {
+			return errors.New("adapter not ready")
+		}
+		close(done)
+		return nil
+	}, 10*time.Millisecond)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("power up never succeeded: %d attempts", calls.Load())
+	}
+}
+
+// The retry loop gives up when the backend closes: it outlives nothing.
+func TestStartPowerOn_StopsWhenClosed(t *testing.T) {
+	b := newTestBackend()
+	ctx, cancel := context.WithCancel(context.Background())
+	b.ctx = ctx
+
+	var calls atomic.Int32
+	b.startPowerOn(func() error {
+		calls.Add(1)
+		return errors.New("no adapter")
+	}, 10*time.Millisecond)
+
+	cancel()
+	before := calls.Load()
+	time.Sleep(60 * time.Millisecond)
+	if after := calls.Load(); after-before > 2 {
+		t.Errorf("still retrying after close: %d -> %d", before, after)
+	}
 }
 
 func TestExtractString(t *testing.T) {

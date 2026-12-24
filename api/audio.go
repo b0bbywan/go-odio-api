@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
 	"github.com/b0bbywan/go-odio-api/backend/pulseaudio"
 	"github.com/b0bbywan/go-odio-api/logger"
 )
 
-func AudioHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+func AudioHandler(pa *pulseaudio.PulseAudioBackend, bt *bluetooth.BluetoothBackend) http.HandlerFunc {
 	return JSONHandler(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		clients, err := pa.ListClients()
 		if err != nil {
@@ -30,6 +31,12 @@ func AudioHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
 				return nil, err
 			}
 			resp["processing"] = processing
+			multi, err := pa.GetMultiOutput()
+			if err != nil {
+				return nil, err
+			}
+			enrichMultiOutput(multi, deviceNames(bt))
+			resp["multi_output"] = multi
 		}
 		setCacheHeader(w, audioUpdatedAt(pa))
 		return resp, nil
@@ -68,6 +75,12 @@ func handleAudioError(w http.ResponseWriter, err error) {
 	var notReadyErr *pulseaudio.NotReadyError
 	if errors.As(err, &notReadyErr) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+
+	var validErr *pulseaudio.ValidationError
+	if errors.As(err, &validErr) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -138,6 +151,44 @@ func withProcessing(action func(feature string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		handleAudioError(w, action(r.PathValue("feature")))
 	}
+}
+
+// multiOutputDelayRequest is the delay an output joins or moves to, in
+// milliseconds; Enable treats an absent body as no added delay.
+type multiOutputDelayRequest struct {
+	DelayMs *int `json:"delay_ms"`
+}
+
+func (q *multiOutputDelayRequest) delay() int {
+	if q.DelayMs == nil {
+		return 0
+	}
+	return *q.DelayMs
+}
+
+// MultiOutputEnableHandler checks the output into the group, optionally with
+// the delay from the body.
+func MultiOutputEnableHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+	return withOutput(pa, func(w http.ResponseWriter, r *http.Request, output string) {
+		if r.ContentLength == 0 {
+			handleAudioError(w, pa.EnableMultiOutput(output, 0))
+			return
+		}
+		withBody(func(req *multiOutputDelayRequest) error { return nil },
+			func(w http.ResponseWriter, r *http.Request, req *multiOutputDelayRequest) {
+				handleAudioError(w, pa.EnableMultiOutput(output, req.delay()))
+			})(w, r)
+	})
+}
+
+// MultiOutputDelayHandler moves a checked output's delay.
+func MultiOutputDelayHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+	return withOutput(pa, func(w http.ResponseWriter, r *http.Request, output string) {
+		withBody(func(req *multiOutputDelayRequest) error { return nil },
+			func(w http.ResponseWriter, r *http.Request, req *multiOutputDelayRequest) {
+				handleAudioError(w, pa.SetMultiOutputDelay(output, req.delay()))
+			})(w, r)
+	})
 }
 
 func CookieHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {

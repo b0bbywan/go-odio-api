@@ -38,7 +38,7 @@ Note: Necessary cors for the PWA are included by default but can be overridden.
   - Add to home screen (Android/iOS)
 
 - **Dynamic & Adaptive Sections**
-  - **Audio Server**: default sink selector (click to switch output), global volume, active clients with per-app volume control
+  - **Audio Server**: default sink selector (click to switch output), global volume, active clients with per-app volume control; Multi Output shows its own panel while it is the default sink — outputs checked into the group with their volume and delay
   - **Media Players**: live list of MPRIS players (Spotify/go-librespot, MPD, Chrome, Kodi, Firefox instances…)
     - Dynamic cover art, tap to zoom fullscreen
     - Full metadata (title, artist, album)
