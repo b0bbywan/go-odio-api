@@ -1794,3 +1794,87 @@ func TestDropInvalidProxies_Target(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSystemdServices_Internal(t *testing.T) {
+	got, err := parseSystemdServices([]any{
+		"mpd.service",
+		map[string]any{"name": "spotifyd.service", "internal": true},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []SystemdService{{Name: "mpd.service"}, {Name: "spotifyd.service", Internal: true}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestNew_CustomServices(t *testing.T) {
+	isolate(t)
+	tmpDir := t.TempDir()
+	mainConfig := tmpDir + "/config.yaml"
+	writeFile(t, mainConfig, `
+systemd:
+  system:
+    - bluetooth.service
+  user:
+    - mpd.service
+    - name: old.service
+      url: /apps/player/
+      proxy: /run/old.sock
+      open: panel
+    - spotifyd.service
+`)
+	writeFile(t, tmpDir+"/conf.d/50-custom.yml", `
+systemd:
+  customServices:
+    system:
+      - upmpdcli.service
+    user:
+      - name: navidrome.service
+        url: /apps/player/
+        proxy: http://localhost:4533
+      - name: old.service
+        url: ":9000"
+      - name: spotifyd.service
+        internal: true
+`)
+
+	cfg := mustNew(t, &mainConfig)
+
+	wantSystem := []SystemdService{{Name: "bluetooth.service"}, {Name: "upmpdcli.service"}}
+	if !slices.Equal(cfg.Systemd.SystemServices, wantSystem) {
+		t.Errorf("SystemServices = %+v, want %+v", cfg.Systemd.SystemServices, wantSystem)
+	}
+	wantUser := []SystemdService{
+		{Name: "mpd.service"},
+		{Name: "old.service", URL: ":9000", Open: OpenTab},
+		{Name: "spotifyd.service", Internal: true},
+		{Name: "navidrome.service", URL: "/apps/player/", Open: OpenTab, Proxy: "http://localhost:4533"},
+	}
+	if !slices.Equal(cfg.Systemd.UserServices, wantUser) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, wantUser)
+	}
+}
+
+func TestNew_CustomServicesWithoutDefaults(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.customServices.user", []any{"mpd.service"})
+
+	cfg := mustNew(t, nil)
+
+	want := []SystemdService{{Name: "mpd.service"}}
+	if !slices.Equal(cfg.Systemd.UserServices, want) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, want)
+	}
+}
+
+func TestNew_CustomServicesInvalidEntry(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.customServices.user", []any{map[string]any{"url": ":8080"}})
+
+	_, err := New(nil)
+	if err == nil || !strings.Contains(err.Error(), "systemd.customServices.user") {
+		t.Errorf("err = %v, want it to name systemd.customServices.user", err)
+	}
+}
