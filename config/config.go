@@ -463,13 +463,13 @@ func New(cfgFile *string) (*Config, error) {
 		Processing:    &processingcfg,
 	}
 
-	sysServices, err := parseSystemdServices(viper.Get("systemd.system"))
+	sysServices, err := systemdServices("system")
 	if err != nil {
-		return nil, fmt.Errorf("invalid systemd.system: %w", err)
+		return nil, err
 	}
-	userServices, err := parseSystemdServices(viper.Get("systemd.user"))
+	userServices, err := systemdServices("user")
 	if err != nil {
-		return nil, fmt.Errorf("invalid systemd.user: %w", err)
+		return nil, err
 	}
 	dropInvalidProxies(sysServices, userServices)
 	syscfg := SystemdConfig{
