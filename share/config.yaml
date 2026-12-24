@@ -34,6 +34,23 @@ systemd:
     # Each entry may also be an object to attach a URL exposed in the API:
     # - name: mympd.service
     #   url: ":8080"
+    # With proxy, a Unix socket or a local port, the web app is served at url,
+    # which must look like /apps/<name>/:
+    # - name: mpd-discplayer.service
+    #   url: /apps/discplayer/
+    #   proxy: /run/user/1000/mpd-discplayer.sock
+    # - name: mympd.service
+    #   url: /apps/mympd/
+    #   proxy: http://localhost:8080
+    # internal hides a service from the API and the UI (default: false):
+    # - name: spotifyd.service
+    #   internal: true
+  # Added to the lists above; an entry with the same name replaces the one there:
+  # customServices:
+  #   system: []
+  #   user:
+  #     - name: navidrome.service
+  #       url: ":4533"
 
 power:
   enabled: false

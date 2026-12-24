@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1692,5 +1693,188 @@ func TestNew_Login1RebootRequiredFiles(t *testing.T) {
 				t.Errorf("RebootRequiredPkgs = %q, want %q", cfg.Login1.RebootRequiredPkgs, tt.wantPkgs)
 			}
 		})
+	}
+}
+
+func TestDropInvalidProxies_URL(t *testing.T) {
+	tests := []struct {
+		url  string
+		kept bool
+	}{
+		{"/apps/discplayer/", true},
+		{"/apps/my-app_2.0/", true},
+		{"", false},
+		{":8019", false},
+		{"http://localhost/apps/discplayer/", false},
+		{"/discplayer/", false},
+		{"/apps/", false},
+		{"/apps/discplayer", false},
+		{"/apps/a/b/", false},
+		{"/apps/../", false},
+		{"/apps/./", false},
+		{"/apps/{name}/", false},
+		{"/apps/a b/", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			services := []SystemdService{{Name: "a.service", URL: tt.url, Proxy: "/run/a.sock"}}
+			dropInvalidProxies(services)
+
+			want := SystemdService{Name: "a.service", URL: tt.url}
+			if tt.kept {
+				want.Proxy = "/run/a.sock"
+			}
+			if services[0] != want {
+				t.Errorf("got %+v, want %+v", services[0], want)
+			}
+		})
+	}
+}
+
+func TestNew_ServiceProxies(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.system", []any{
+		map[string]any{"name": "a.service", "url": "/apps/a/", "proxy": "/run/a.sock"},
+	})
+	viper.Set("systemd.user", []any{
+		"mpd.service",
+		map[string]any{"name": "b.service", "url": "/apps/b/", "proxy": "/run/b.sock", "open": "panel"},
+		map[string]any{"name": "a2.service", "url": "/apps/a/", "proxy": "/run/a2.sock"},
+	})
+
+	cfg := mustNew(t, nil)
+
+	wantSystem := []SystemdService{{Name: "a.service", URL: "/apps/a/", Open: OpenTab, Proxy: "/run/a.sock"}}
+	if !slices.Equal(cfg.Systemd.SystemServices, wantSystem) {
+		t.Errorf("SystemServices = %+v, want %+v", cfg.Systemd.SystemServices, wantSystem)
+	}
+	wantUser := []SystemdService{
+		{Name: "mpd.service"},
+		{Name: "b.service", URL: "/apps/b/", Open: OpenPanel, Proxy: "/run/b.sock"},
+		{Name: "a2.service", URL: "/apps/a/", Open: OpenTab},
+	}
+	if !slices.Equal(cfg.Systemd.UserServices, wantUser) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, wantUser)
+	}
+}
+
+func TestDropInvalidProxies_Target(t *testing.T) {
+	tests := []struct {
+		target string
+		kept   bool
+	}{
+		{"/run/user/1000/app.sock", true},
+		{"http://localhost:8080", true},
+		{"http://127.0.0.1:8080", true},
+		{"http://[::1]:8080", true},
+		{"app.sock", false},
+		{":8080", false},
+		{"localhost:8080", false},
+		{"http://localhost", false},
+		{"http://localhost:0", false},
+		{"http://localhost:8080/", false},
+		{"http://localhost:8080/app", false},
+		{"https://localhost:8443", false},
+		{"http://192.168.1.10:8080", false},
+		{"http://localhost.example.com:8080", false},
+		{"http://user@localhost:8080", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			services := []SystemdService{{Name: "a.service", URL: "/apps/a/", Proxy: tt.target}}
+			dropInvalidProxies(services)
+
+			want := SystemdService{Name: "a.service", URL: "/apps/a/"}
+			if tt.kept {
+				want.Proxy = tt.target
+			}
+			if services[0] != want {
+				t.Errorf("got %+v, want %+v", services[0], want)
+			}
+		})
+	}
+}
+
+func TestParseSystemdServices_Internal(t *testing.T) {
+	got, err := parseSystemdServices([]any{
+		"mpd.service",
+		map[string]any{"name": "spotifyd.service", "internal": true},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []SystemdService{{Name: "mpd.service"}, {Name: "spotifyd.service", Internal: true}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestNew_CustomServices(t *testing.T) {
+	isolate(t)
+	tmpDir := t.TempDir()
+	mainConfig := tmpDir + "/config.yaml"
+	writeFile(t, mainConfig, `
+systemd:
+  system:
+    - bluetooth.service
+  user:
+    - mpd.service
+    - name: old.service
+      url: /apps/player/
+      proxy: /run/old.sock
+      open: panel
+    - spotifyd.service
+`)
+	writeFile(t, tmpDir+"/conf.d/50-custom.yml", `
+systemd:
+  customServices:
+    system:
+      - upmpdcli.service
+    user:
+      - name: navidrome.service
+        url: /apps/player/
+        proxy: http://localhost:4533
+      - name: old.service
+        url: ":9000"
+      - name: spotifyd.service
+        internal: true
+`)
+
+	cfg := mustNew(t, &mainConfig)
+
+	wantSystem := []SystemdService{{Name: "bluetooth.service"}, {Name: "upmpdcli.service"}}
+	if !slices.Equal(cfg.Systemd.SystemServices, wantSystem) {
+		t.Errorf("SystemServices = %+v, want %+v", cfg.Systemd.SystemServices, wantSystem)
+	}
+	wantUser := []SystemdService{
+		{Name: "mpd.service"},
+		{Name: "old.service", URL: ":9000", Open: OpenTab},
+		{Name: "spotifyd.service", Internal: true},
+		{Name: "navidrome.service", URL: "/apps/player/", Open: OpenTab, Proxy: "http://localhost:4533"},
+	}
+	if !slices.Equal(cfg.Systemd.UserServices, wantUser) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, wantUser)
+	}
+}
+
+func TestNew_CustomServicesWithoutDefaults(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.customServices.user", []any{"mpd.service"})
+
+	cfg := mustNew(t, nil)
+
+	want := []SystemdService{{Name: "mpd.service"}}
+	if !slices.Equal(cfg.Systemd.UserServices, want) {
+		t.Errorf("UserServices = %+v, want %+v", cfg.Systemd.UserServices, want)
+	}
+}
+
+func TestNew_CustomServicesInvalidEntry(t *testing.T) {
+	isolate(t)
+	viper.Set("systemd.customServices.user", []any{map[string]any{"url": ":8080"}})
+
+	_, err := New(nil)
+	if err == nil || !strings.Contains(err.Error(), "systemd.customServices.user") {
+		t.Errorf("err = %v, want it to name systemd.customServices.user", err)
 	}
 }

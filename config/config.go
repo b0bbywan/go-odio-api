@@ -143,9 +143,11 @@ type SystemdService struct {
 	Name string
 	URL  string
 	Open OpenMode
-	// Internal units are triggerable but hidden from the /services listing and
-	// service.updated events. Set programmatically (e.g. by the upgrade
-	// backend), never from user config.
+	// Proxy is where the service's web app listens, a Unix socket or a local
+	// http://host:port. It is served at URL, which is then /apps/<name>/.
+	Proxy string
+	// Internal units are hidden from the API and its events; only the other
+	// backends can trigger them.
 	Internal bool
 }
 
@@ -483,14 +485,15 @@ func New(cfgFile *string) (*Config, error) {
 		Processing:    &processingcfg,
 	}
 
-	sysServices, err := parseSystemdServices(viper.Get("systemd.system"))
+	sysServices, err := systemdServices("system")
 	if err != nil {
-		return nil, fmt.Errorf("invalid systemd.system: %w", err)
+		return nil, err
 	}
-	userServices, err := parseSystemdServices(viper.Get("systemd.user"))
+	userServices, err := systemdServices("user")
 	if err != nil {
-		return nil, fmt.Errorf("invalid systemd.user: %w", err)
+		return nil, err
 	}
+	dropInvalidProxies(sysServices, userServices)
 	syscfg := SystemdConfig{
 		Enabled:        viper.GetBool("systemd.enabled"),
 		SystemServices: sysServices,

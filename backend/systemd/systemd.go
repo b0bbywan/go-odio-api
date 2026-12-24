@@ -217,6 +217,17 @@ func (s *SystemdBackend) PublicServices() ([]Service, error) {
 	return public, nil
 }
 
+// ProxiedServices returns the configured services whose web app is proxied.
+func (s *SystemdBackend) ProxiedServices() []config.SystemdService {
+	var proxied []config.SystemdService
+	for _, svc := range slices.Concat(s.config.SystemServices, s.config.UserServices) {
+		if svc.Proxy != "" {
+			proxied = append(proxied, svc)
+		}
+	}
+	return proxied
+}
+
 // GetService retrieves a specific service from the cache
 func (s *SystemdBackend) GetService(name string, scope UnitScope) (*Service, bool) {
 	services := s.cache.Load()

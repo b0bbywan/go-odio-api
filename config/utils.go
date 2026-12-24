@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +46,7 @@ func getDuration(key string, fallback time.Duration) time.Duration {
 // parseSystemdServices accepts viper's raw value for a service list and
 // supports two YAML shapes interchangeably within the same list:
 //   - bare string  →  SystemdService{Name: s}
-//   - object       →  SystemdService{Name: name, URL: url, Open: open}
+//   - object       →  SystemdService{Name: name, URL: url, Open: open, Proxy: proxy}
 //
 // A mapstructure DecodeHook routes both shapes to SystemdService in one pass;
 // the post-decode loop enforces what the hook can't: a non-empty Name, and a
@@ -84,6 +88,83 @@ func parseSystemdServices(raw any) ([]SystemdService, error) {
 		}
 	}
 	return services, nil
+}
+
+func systemdServices(scope string) ([]SystemdService, error) {
+	services, err := parseSystemdServices(viper.Get("systemd." + scope))
+	if err != nil {
+		return nil, fmt.Errorf("invalid systemd.%s: %w", scope, err)
+	}
+	custom, err := parseSystemdServices(viper.Get("systemd.customServices." + scope))
+	if err != nil {
+		return nil, fmt.Errorf("invalid systemd.customServices.%s: %w", scope, err)
+	}
+	return withCustomServices(services, custom), nil
+}
+
+// withCustomServices replaces the services custom redefines and appends the others.
+func withCustomServices(services, custom []SystemdService) []SystemdService {
+	for _, c := range custom {
+		i := slices.IndexFunc(services, func(s SystemdService) bool { return s.Name == c.Name })
+		if i < 0 {
+			services = append(services, c)
+		} else {
+			services[i] = c
+		}
+	}
+	return services
+}
+
+// The leading character keeps out "." and "..", which the mux would clean.
+var appURL = regexp.MustCompile(`^/apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/$`)
+
+// isProxyTarget accepts loopback only: odio-api must not relay to other hosts.
+func isProxyTarget(target string) bool {
+	if filepath.IsAbs(target) {
+		return true
+	}
+	hostport, ok := strings.CutPrefix(target, "http://")
+	if !ok {
+		return false
+	}
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return false
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// dropInvalidProxies clears the proxies that can't be served at their URL.
+// It takes every list at once: a URL is served by a single service.
+func dropInvalidProxies(lists ...[]SystemdService) {
+	owners := make(map[string]string)
+	for _, services := range lists {
+		for i, s := range services {
+			if s.Proxy == "" {
+				continue
+			}
+			if !isProxyTarget(s.Proxy) {
+				logger.Warn("[config] %s: 'proxy' must be a Unix socket path or like http://localhost:8080, not %q, ignored", s.Name, s.Proxy)
+				services[i].Proxy = ""
+				continue
+			}
+			if !appURL.MatchString(s.URL) {
+				logger.Warn("[config] %s: 'proxy' needs a 'url' like /apps/<name>/, not %q, ignored", s.Name, s.URL)
+				services[i].Proxy = ""
+				continue
+			}
+			if owner, taken := owners[s.URL]; taken {
+				logger.Warn("[config] %s: %s already serves %s, 'proxy' ignored", s.Name, owner, s.URL)
+				services[i].Proxy = ""
+				continue
+			}
+			owners[s.URL] = s.Name
+		}
+	}
 }
 
 var systemdServiceType = reflect.TypeOf(SystemdService{})

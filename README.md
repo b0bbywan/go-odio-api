@@ -95,7 +95,31 @@ systemd:
     - name: snapclient.service
       url: "http://<snapserver>:1780"
       open: panel        # tab (default), panel or self
+    - name: mpd-discplayer.service
+      url: /apps/discplayer/
+      proxy: /run/user/1000/mpd-discplayer.sock
+    - name: mympd.service
+      url: /apps/mympd/
+      proxy: http://localhost:8080
 ```
+
+With `proxy`, odio-api serves the service's web app at `url`, which must look like `/apps/<name>/`. `proxy` is a Unix socket or `http://localhost:<port>`; other hosts and https are not supported. The app receives requests without that prefix, and the prefix in `X-Forwarded-Prefix`.
+
+A `conf.d/` file that sets `systemd.system` or `systemd.user` replaces the whole list. To change only some services, use `customServices`:
+
+```yaml
+systemd:
+  customServices:
+    user:                      # or system
+      - name: navidrome.service
+        url: ":4533"
+      - name: spotifyd.service
+        internal: true
+```
+
+A service already in the list is replaced as a whole, the others are added at the end. If several files set `customServices.user`, the last one wins.
+
+`internal: true` (default: false) hides a service from the API and the UI, which can no longer control it.
 
 ## API
 
@@ -105,6 +129,7 @@ systemd:
 | MPRIS | `GET /players`, `/players/{player}/{cover,tracklist}`, `POST /players/{player}/{play,pause,play_pause,stop,next,previous,seek,position,volume,loop,shuffle}`, `POST /players/{player}/tracklist/{add,goto,remove}` |
 | PulseAudio | `GET /audio`, `/audio/{server,clients,outputs,cookie,processing,multi_output}`, `POST /audio/server/{mute,volume}`, `/audio/{clients,outputs}/{id}/{mute,volume}`, `/audio/outputs/{id}/default`, `/audio/processing/{feature}/{enable,disable}`, `POST /audio/multi_output/{output}/{enable,disable,delay}` |
 | systemd | `GET /services`, `POST /services/{scope}/{unit}/{start,stop,restart,enable,disable}` |
+| Apps | `/apps/{name}/…`, a service's web app, see `proxy` |
 | Bluetooth | `GET /bluetooth`, `/bluetooth/devices`, `POST /bluetooth/{power_up,power_down,pairing_mode,scan,scan/stop,connect,disconnect}` |
 | Power | `GET /power`, `POST /power/{power_off,reboot}` |
 | Input | `GET /input` |
