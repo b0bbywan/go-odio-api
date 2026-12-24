@@ -105,6 +105,22 @@ systemd:
 
 With `proxy`, odio-api serves the service's web app at `url`, which must look like `/apps/<name>/`. `proxy` is a Unix socket or `http://localhost:<port>`; other hosts and https are not supported. The app receives requests without that prefix, and the prefix in `X-Forwarded-Prefix`.
 
+A `conf.d/` file that sets `systemd.system` or `systemd.user` replaces the whole list. To change only some services, use `customServices`:
+
+```yaml
+systemd:
+  customServices:
+    user:                      # or system
+      - name: navidrome.service
+        url: ":4533"
+      - name: spotifyd.service
+        internal: true
+```
+
+A service already in the list is replaced as a whole, the others are added at the end. If several files set `customServices.user`, the last one wins.
+
+`internal: true` (default: false) hides a service from the API and the UI, which can no longer control it.
+
 ## API
 
 | Group | Routes |
