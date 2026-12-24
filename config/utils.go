@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +88,31 @@ func parseSystemdServices(raw any) ([]SystemdService, error) {
 		}
 	}
 	return services, nil
+}
+
+func systemdServices(scope string) ([]SystemdService, error) {
+	services, err := parseSystemdServices(viper.Get("systemd." + scope))
+	if err != nil {
+		return nil, fmt.Errorf("invalid systemd.%s: %w", scope, err)
+	}
+	custom, err := parseSystemdServices(viper.Get("systemd.customServices." + scope))
+	if err != nil {
+		return nil, fmt.Errorf("invalid systemd.customServices.%s: %w", scope, err)
+	}
+	return withCustomServices(services, custom), nil
+}
+
+// withCustomServices replaces the services custom redefines and appends the others.
+func withCustomServices(services, custom []SystemdService) []SystemdService {
+	for _, c := range custom {
+		i := slices.IndexFunc(services, func(s SystemdService) bool { return s.Name == c.Name })
+		if i < 0 {
+			services = append(services, c)
+		} else {
+			services[i] = c
+		}
+	}
+	return services
 }
 
 // The leading character keeps out "." and "..", which the mux would clean.
