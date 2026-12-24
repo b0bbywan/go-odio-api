@@ -42,6 +42,15 @@ systemd:
     # - name: mympd.service
     #   url: /apps/mympd/
     #   proxy: http://localhost:8080
+    # internal hides a service from the API and the UI (default: false):
+    # - name: spotifyd.service
+    #   internal: true
+  # Added to the lists above; an entry with the same name replaces the one there:
+  # customServices:
+  #   system: []
+  #   user:
+  #     - name: navidrome.service
+  #       url: ":4533"
 
 power:
   enabled: false
