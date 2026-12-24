@@ -67,7 +67,7 @@
 			     hidden may shrink to nothing). */}}
 			<li class="py-1{{ if not .Available }} opacity-60{{ end }}">
 				<div class="flex items-center gap-2">
-					<input type="checkbox" class="accent-lime-400 cursor-pointer" {{ if .Checked }}checked{{ end }}
+					<input type="checkbox" class="accent-lime cursor-pointer" {{ if .Checked }}checked{{ end }}
 						title="{{ .Sink }}"
 						hx-ext="json-enc"
 						{{ if .Checked }}hx-post="/audio/multi_output/{{ .Sink }}/disable"
