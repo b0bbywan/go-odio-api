@@ -1625,3 +1625,20 @@ func TestMprisMuteButtonNamesItsPlayer(t *testing.T) {
 		t.Errorf("the previous volume must not be rendered, got:\n%s", out)
 	}
 }
+
+// The bar is drawn from --fill, so a render has to send it along with the value.
+func TestVolumeSliderFillMatchesValue(t *testing.T) {
+	tmpl := LoadTemplates()
+	vol := 0.42
+	var buf bytes.Buffer
+	err := tmpl.ExecuteTemplate(&buf, "mpris-player", PlayerView{Name: "org.mpris.MediaPlayer2.mpd", Volume: &vol})
+	if err != nil {
+		t.Fatalf("ExecuteTemplate: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{`value="42"`, `style="--fill: 42%"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("volume slider should carry %s, got:\n%s", want, out)
+		}
+	}
+}
