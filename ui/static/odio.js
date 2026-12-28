@@ -384,6 +384,19 @@ document.addEventListener('input', e => {
 	if (isVolumeSlider(e.target)) fillVolume(e.target);
 });
 
+// iOS doesn't move a range input when a finger slides along it.
+function followTouch(e) {
+	const slider = e.target;
+	if (e.pointerType !== 'touch' || !isVolumeSlider(slider)) return;
+	const rect = slider.getBoundingClientRect();
+	const prev = slider.value;
+	// The input clamps and rounds.
+	slider.value = (e.clientX - rect.left) / rect.width * 100;
+	if (slider.value !== prev) slider.dispatchEvent(new Event('input', {bubbles: true}));
+}
+document.addEventListener('pointerdown', followTouch);
+document.addEventListener('pointermove', followTouch);
+
 // ── SSE morph ───────────────────────────────────────────────────────────────
 
 // Attributes the user changes client-side: the morph must not reset them.
