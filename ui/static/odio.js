@@ -336,7 +336,7 @@ function startSliderGrace(el) {
 	sliderGrace.set(el, setTimeout(() => {
 		sliderGrace.delete(el);
 		if (el === draggedSlider) return;
-		if (deniedValue.has(el)) el.value = deniedValue.get(el);
+		if (deniedValue.has(el)) setVolume(el, deniedValue.get(el));
 		deniedValue.delete(el);
 	}, SLIDER_GRACE_MS));
 }
@@ -365,6 +365,38 @@ document.addEventListener('input', e => {
 	if (isSlider(e.target) && e.target !== draggedSlider) startSliderGrace(e.target);
 }, true);
 
+// ── Volume sliders ──────────────────────────────────────────────────────────
+
+function isVolumeSlider(el) {
+	return isSlider(el) && el.classList.contains('volume-slider');
+}
+
+function fillVolume(slider) {
+	slider.style.setProperty('--fill', `${slider.value}%`);
+}
+
+function setVolume(slider, value) {
+	slider.value = value;
+	fillVolume(slider);
+}
+
+document.addEventListener('input', e => {
+	if (isVolumeSlider(e.target)) fillVolume(e.target);
+});
+
+// iOS doesn't move a range input when a finger slides along it.
+function followTouch(e) {
+	const slider = e.target;
+	if (e.pointerType !== 'touch' || !isVolumeSlider(slider)) return;
+	const rect = slider.getBoundingClientRect();
+	const prev = slider.value;
+	// The input clamps and rounds.
+	slider.value = (e.clientX - rect.left) / rect.width * 100;
+	if (slider.value !== prev) slider.dispatchEvent(new Event('input', {bubbles: true}));
+}
+document.addEventListener('pointerdown', followTouch);
+document.addEventListener('pointermove', followTouch);
+
 // ── SSE morph ───────────────────────────────────────────────────────────────
 
 // Attributes the user changes client-side: the morph must not reset them.
@@ -372,6 +404,7 @@ const CLIENT_OWNED = {
 	open: el => el.tagName === 'DETAILS',
 	'data-view': el => el.classList.contains('player-card'),
 	value: el => isSliderHeld(el),
+	style: el => isSliderHeld(el), // --fill goes with the value
 };
 
 Idiomorph.defaults.callbacks.beforeAttributeUpdated = function(name, el) {
@@ -478,12 +511,12 @@ function optimisticToggleMuteMpris(button) {
 	const isMuted = button.dataset.muted === 'true';
 	if (isMuted) {
 		const prev = recallVolume(player);
-		slider.value = Math.round(prev * 100);
+		setVolume(slider, Math.round(prev * 100));
 		button.dataset.targetVolume = prev;
 	} else {
 		const current = parseInt(slider.value) / 100;
 		if (current > 0) rememberVolume(player, current);
-		slider.value = 0;
+		setVolume(slider, 0);
 		button.dataset.targetVolume = 0;
 	}
 	button.dataset.muted = isMuted ? 'false' : 'true';
