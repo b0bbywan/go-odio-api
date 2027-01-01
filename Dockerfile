@@ -1,7 +1,7 @@
 # =========================
 # Stage 1: build
 # =========================
-FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26-trixie AS builder
 
 ARG VERSION=dev
 ARG TARGETOS
@@ -45,7 +45,7 @@ RUN GOOS=${TARGETOS} \
 # =========================
 # Stage 2: runtime
 # =========================
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends \
