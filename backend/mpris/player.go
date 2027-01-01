@@ -123,7 +123,7 @@ func (p *Player) loadFromDBus() error {
 				field.SetFloat(val)
 			}
 
-		case reflect.Ptr:
+		case reflect.Pointer:
 			// Volume is *float64 so we can distinguish "muted to 0" from
 			// "player does not expose the property" (nil → JSON-omitted).
 			if field.Type().Elem().Kind() == reflect.Float64 {
