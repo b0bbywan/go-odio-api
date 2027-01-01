@@ -1,6 +1,8 @@
 module github.com/b0bbywan/go-odio-api
 
-go 1.25.0
+go 1.26.0
+
+toolchain go1.26.12
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
