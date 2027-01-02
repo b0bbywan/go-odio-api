@@ -35,6 +35,12 @@ func TestHandleSystemdError(t *testing.T) {
 			wantBodyMatch:  "cannot act on unmanaged user unit",
 		},
 		{
+			name:           "UnknownUnitError returns 404 Not Found",
+			err:            &systemd.UnknownUnitError{Unit: "upgrade.service"},
+			wantStatusCode: http.StatusNotFound,
+			wantBodyMatch:  "unknown unit",
+		},
+		{
 			name:           "generic error returns 500 Internal Server Error",
 			err:            http.ErrServerClosed,
 			wantStatusCode: http.StatusInternalServerError,
@@ -119,7 +125,7 @@ func TestWithService(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := withService(nil, tt.fn)
+			handler := withService(tt.fn)
 
 			req := httptest.NewRequest("POST", "/services/scope/unit/start", nil)
 			req.SetPathValue("scope", tt.pathScope)

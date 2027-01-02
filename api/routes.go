@@ -170,23 +170,23 @@ func (s *Server) registerSystemdRoutes(b *systemd.SystemdBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /services/{scope}/{unit}/enable",
-		withService(b, b.EnableService),
+		withService(b.EnableService),
 	)
 	s.mux.HandleFunc(
 		"POST /services/{scope}/{unit}/disable",
-		withService(b, b.DisableService),
+		withService(b.DisableService),
 	)
 	s.mux.HandleFunc(
 		"POST /services/{scope}/{unit}/start",
-		withService(b, b.StartService),
+		withService(b.StartService),
 	)
 	s.mux.HandleFunc(
 		"POST /services/{scope}/{unit}/stop",
-		withService(b, b.StopService),
+		withService(b.StopService),
 	)
 	s.mux.HandleFunc(
 		"POST /services/{scope}/{unit}/restart",
-		withService(b, b.RestartService),
+		withService(b.RestartService),
 	)
 	for _, svc := range b.ProxiedServices() {
 		s.mux.Handle(svc.URL, proxy.New(strings.TrimSuffix(svc.URL, "/"), svc.Proxy))
