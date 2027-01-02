@@ -400,6 +400,18 @@ func (s *SystemdBackend) TriggerUserUnit(name string) error {
 	return s.Execute(name, ScopeUser, (*manager).trigger)
 }
 
+func (s *SystemdBackend) StartUserUnit(name string) error {
+	return s.Execute(name, ScopeUser, (*manager).start)
+}
+
+func (s *SystemdBackend) StopUserUnit(name string) error {
+	return s.Execute(name, ScopeUser, (*manager).stop)
+}
+
+func (s *SystemdBackend) RestartUserUnit(name string) error {
+	return s.Execute(name, ScopeUser, (*manager).restart)
+}
+
 func (s *SystemdBackend) StopService(name string, scope UnitScope) error {
 	logger.Debug("[systemd] stopping service %s/%s", scope, name)
 	return s.Execute(name, scope, (*manager).stop)
