@@ -21,7 +21,7 @@ type fakeSystemd struct {
 	triggerCalls []string
 }
 
-func (f *fakeSystemd) StartService(name string, _ systemd.UnitScope) error {
+func (f *fakeSystemd) StartUserUnit(name string) error {
 	f.startCalls = append(f.startCalls, name)
 	return f.startErr
 }
