@@ -18,14 +18,14 @@ import (
 )
 
 // fakeManager answers StartUnit with job, announcing removed as JobRemoved
-// before the reply goes out, and lists units. StartUnit hands its unit name
-// to started, when set.
+// before the reply goes out, and lists units. The unit methods hand their name
+// and unit to jobs, when set.
 type fakeManager struct {
 	conn    *dbus.Conn
 	job     dbus.ObjectPath
 	removed dbus.ObjectPath
 	units   []unitStatus
-	started chan string
+	jobs    chan string
 	file    *unitFile
 }
 
@@ -52,8 +52,20 @@ func exportUnit(t *testing.T, fake *fakeManager, name string, props fakeUnit) {
 }
 
 func (f *fakeManager) StartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
-	if f.started != nil {
-		f.started <- name
+	return f.enqueue("StartUnit", name)
+}
+
+func (f *fakeManager) StopUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	return f.enqueue("StopUnit", name)
+}
+
+func (f *fakeManager) RestartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	return f.enqueue("RestartUnit", name)
+}
+
+func (f *fakeManager) enqueue(method, name string) (dbus.ObjectPath, *dbus.Error) {
+	if f.jobs != nil {
+		f.jobs <- method + " " + name
 	}
 	if f.removed != "" {
 		if err := f.conn.Emit(SYSTEMD_PATH, SYSTEMD_MANAGER_IFACE+".JobRemoved", uint32(1), f.removed, name, "done"); err != nil {
@@ -206,7 +218,7 @@ func TestStartServiceSendsTheEscapedName(t *testing.T) {
 	job := dbus.ObjectPath("/org/freedesktop/systemd1/job/1")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	fake := &fakeManager{job: job, removed: job, started: make(chan string, 1)}
+	fake := &fakeManager{job: job, removed: job, jobs: make(chan string, 1)}
 	s := &SystemdBackend{
 		userManager: exportManager(t, ctx, fake),
 		config:      &config.SystemdConfig{UserServices: []config.SystemdService{{Name: unit}}},
@@ -215,8 +227,46 @@ func TestStartServiceSendsTheEscapedName(t *testing.T) {
 	if err := s.StartService(unit, ScopeUser); err != nil {
 		t.Fatalf("StartService: %v", err)
 	}
-	if got := <-fake.started; got != unit {
-		t.Errorf("StartUnit got %q, want %q", got, unit)
+	if got, want := <-fake.jobs, "StartUnit "+unit; got != want {
+		t.Errorf("job = %q, want %q", got, want)
+	}
+}
+
+func TestUnitActionsReachTheManager(t *testing.T) {
+	tests := []struct {
+		name string
+		act  func(s *SystemdBackend) error
+		want string
+	}{
+		{"start service", func(s *SystemdBackend) error { return s.StartService("mpd.service", ScopeUser) }, "StartUnit mpd.service"},
+		{"stop service", func(s *SystemdBackend) error { return s.StopService("mpd.service", ScopeUser) }, "StopUnit mpd.service"},
+		{"restart service", func(s *SystemdBackend) error { return s.RestartService("mpd.service", ScopeUser) }, "RestartUnit mpd.service"},
+		{"start user unit", func(s *SystemdBackend) error { return s.StartUserUnit("mpd.service") }, "StartUnit mpd.service"},
+		{"start internal user unit", func(s *SystemdBackend) error { return s.StartUserUnit("upgrade.service") }, "StartUnit upgrade.service"},
+		{"stop internal user unit", func(s *SystemdBackend) error { return s.StopUserUnit("upgrade.service") }, "StopUnit upgrade.service"},
+		{"restart internal user unit", func(s *SystemdBackend) error { return s.RestartUserUnit("upgrade.service") }, "RestartUnit upgrade.service"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			job := dbus.ObjectPath("/org/freedesktop/systemd1/job/1")
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			fake := &fakeManager{job: job, removed: job, jobs: make(chan string, 1)}
+			s := &SystemdBackend{
+				userManager: exportManager(t, ctx, fake),
+				config: &config.SystemdConfig{UserServices: []config.SystemdService{
+					{Name: "mpd.service"},
+					{Name: "upgrade.service", Internal: true},
+				}},
+			}
+
+			if err := tt.act(s); err != nil {
+				t.Fatalf("error = %v, want nil", err)
+			}
+			if got := <-fake.jobs; got != tt.want {
+				t.Errorf("job = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -249,10 +299,6 @@ func (f *fakeManager) DisableUnitFiles(files []string, runtime bool) *dbus.Error
 }
 
 func (f *fakeManager) Reload() *dbus.Error { return nil }
-
-func (f *fakeManager) StopUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
-	return f.StartUnit(name, mode)
-}
 
 // Enable and disable report the new unit file state, even when the start or
 // stop that comes with it changes nothing and so raises no event.

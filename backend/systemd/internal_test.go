@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,42 +36,71 @@ func TestAddInternalUserUnits(t *testing.T) {
 	}
 }
 
-func TestConfiguredInternal(t *testing.T) {
+// The backend has no manager: an action that got past the refusal would panic.
+func TestServiceActionsRefuse(t *testing.T) {
 	backend := &SystemdBackend{
 		config: &config.SystemdConfig{
-			SystemServices: []config.SystemdService{{Name: "sys.service", Internal: true}},
-			UserServices: []config.SystemdService{
-				{Name: "user.service", Internal: true},
-				{Name: "public.service"},
-			},
+			SystemServices: []config.SystemdService{{Name: "sys.service", Internal: true}, {Name: "public-sys.service"}},
+			UserServices:   []config.SystemdService{{Name: "user.service", Internal: true}},
 		},
 	}
 
+	actions := []struct {
+		name string
+		act  func(string, UnitScope) error
+	}{
+		{"enable", backend.EnableService},
+		{"disable", backend.DisableService},
+		{"start", backend.StartService},
+		{"stop", backend.StopService},
+		{"restart", backend.RestartService},
+	}
 	cases := []struct {
 		name  string
 		unit  string
 		scope UnitScope
-		want  bool
+		want  error
 	}{
-		{"internal user unit", "user.service", ScopeUser, true},
-		{"public user unit", "public.service", ScopeUser, false},
-		{"internal system unit", "sys.service", ScopeSystem, true},
-		{"wrong scope hides internal", "user.service", ScopeSystem, false},
-		{"unknown unit", "nope.service", ScopeUser, false},
+		{"internal user unit", "user.service", ScopeUser, &UnknownUnitError{Unit: "user.service"}},
+		{"internal system unit", "sys.service", ScopeSystem, &UnknownUnitError{Unit: "sys.service"}},
+		{"public system unit", "public-sys.service", ScopeSystem, &PermissionSystemError{Unit: "public-sys.service"}},
+		{"internal user unit in the wrong scope", "user.service", ScopeSystem, &PermissionSystemError{Unit: "user.service"}},
+		{"unconfigured unit", "nope.service", ScopeUser, &PermissionUserError{Unit: "nope.service"}},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := backend.IsInternal(tc.unit, tc.scope); got != tc.want {
-				t.Errorf("IsInternal(%q, %q) = %v, want %v", tc.unit, tc.scope, got, tc.want)
+	for _, a := range actions {
+		for _, tc := range cases {
+			t.Run(a.name+"/"+tc.name, func(t *testing.T) {
+				if got := a.act(tc.unit, tc.scope); !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("error = %#v, want %#v", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+func TestUserUnitActionsRefuseUnconfigured(t *testing.T) {
+	backend := &SystemdBackend{
+		config: &config.SystemdConfig{SystemServices: []config.SystemdService{{Name: "sys.service"}}},
+	}
+
+	for name, act := range map[string]func(string) error{
+		"start":   backend.StartUserUnit,
+		"stop":    backend.StopUserUnit,
+		"restart": backend.RestartUserUnit,
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := &PermissionUserError{Unit: "sys.service"}
+			if got := act("sys.service"); !reflect.DeepEqual(got, want) {
+				t.Errorf("error = %#v, want %#v", got, want)
 			}
 		})
 	}
 }
 
-func TestIsInternalNilBackend(t *testing.T) {
-	var backend *SystemdBackend
-	if backend.IsInternal("x.service", ScopeUser) {
-		t.Error("IsInternal on nil backend = true, want false")
+func TestUnknownUnitError(t *testing.T) {
+	err := &UnknownUnitError{Unit: "upgrade.service"}
+	if got := err.Error(); got != "unknown unit" {
+		t.Errorf("Error() = %q, want %q", got, "unknown unit")
 	}
 }
 

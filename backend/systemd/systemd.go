@@ -305,14 +305,6 @@ func (s *SystemdBackend) isConfigured(name string, scope UnitScope) bool {
 	return s.configured(name, scope).Name != ""
 }
 
-// IsInternal reports whether the unit is registered as internal.
-func (s *SystemdBackend) IsInternal(name string, scope UnitScope) bool {
-	if s == nil {
-		return false
-	}
-	return s.configured(name, scope).Internal
-}
-
 func (s *SystemdBackend) listServices(scope UnitScope) ([]Service, error) {
 	m := s.managerForScope(scope)
 	configured := s.servicesFor(scope)
