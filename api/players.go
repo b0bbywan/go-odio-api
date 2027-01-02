@@ -65,80 +65,49 @@ func handleMPRISError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-// Handlers for simple actions
-func PlayHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func withPlayerAction(action func(busName string) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.Play(busName))
-	})
-}
-
-func PauseHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.Pause(busName))
-	})
-}
-
-func PlayPauseHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.PlayPause(busName))
-	})
-}
-
-func StopHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.Stop(busName))
-	})
-}
-
-func NextHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.Next(busName))
-	})
-}
-
-func PreviousHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
-		handleMPRISError(w, m.Previous(busName))
+		handleMPRISError(w, action(busName))
 	})
 }
 
 // Handlers for actions with body
-func SeekHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func SeekHandler(seek func(busName string, offset int64) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.SeekRequest) {
-			handleMPRISError(w, m.Seek(busName, req.Offset))
+			handleMPRISError(w, seek(busName, req.Offset))
 		})(w, r)
 	})
 }
 
-func SetPositionHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func SetPositionHandler(setPosition func(busName, trackID string, position int64) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.PositionRequest) {
-			handleMPRISError(w, m.SetPosition(busName, req.TrackID, req.Position))
+			handleMPRISError(w, setPosition(busName, req.TrackID, req.Position))
 		})(w, r)
 	})
 }
 
-func SetVolumeHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func SetVolumeHandler(setVolume func(busName string, volume float64) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.VolumeRequest) {
-			handleMPRISError(w, m.SetVolume(busName, req.Volume))
+			handleMPRISError(w, setVolume(busName, req.Volume))
 		})(w, r)
 	})
 }
 
-func SetLoopHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func SetLoopHandler(setLoop func(busName string, status mpris.LoopStatus) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.LoopRequest) {
-			handleMPRISError(w, m.SetLoopStatus(busName, mpris.LoopStatus(req.Loop)))
+			handleMPRISError(w, setLoop(busName, mpris.LoopStatus(req.Loop)))
 		})(w, r)
 	})
 }
 
-func SetShuffleHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func SetShuffleHandler(setShuffle func(busName string, shuffle bool) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.ShuffleRequest) {
-			handleMPRISError(w, m.SetShuffle(busName, req.Shuffle))
+			handleMPRISError(w, setShuffle(busName, req.Shuffle))
 		})(w, r)
 	})
 }
@@ -151,6 +120,12 @@ func withTrack(
 ) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		next(w, r, busName, r.PathValue("trackid"))
+	})
+}
+
+func withTrackAction(action func(busName, trackRef string) error) http.HandlerFunc {
+	return withTrack(func(w http.ResponseWriter, r *http.Request, busName, trackRef string) {
+		handleMPRISError(w, action(busName, trackRef))
 	})
 }
 
@@ -169,22 +144,10 @@ func TracklistHandler(getTracklist func(string) (*mpris.TracklistResponse, error
 	})
 }
 
-func GoToHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withTrack(func(w http.ResponseWriter, r *http.Request, busName, trackID string) {
-		handleMPRISError(w, m.GoTo(busName, trackID))
-	})
-}
-
-func RemoveTrackHandler(m *mpris.MPRISBackend) http.HandlerFunc {
-	return withTrack(func(w http.ResponseWriter, r *http.Request, busName, trackID string) {
-		handleMPRISError(w, m.RemoveTrack(busName, trackID))
-	})
-}
-
-func AddTrackHandler(m *mpris.MPRISBackend) http.HandlerFunc {
+func AddTrackHandler(addTrack func(busName, uri, afterTrack string, setAsCurrent bool) error) http.HandlerFunc {
 	return withPlayer(func(w http.ResponseWriter, r *http.Request, busName string) {
 		withBody(nil, func(w http.ResponseWriter, r *http.Request, req *mpris.AddTrackRequest) {
-			handleMPRISError(w, m.AddTrack(busName, req.Uri, req.AfterTrack, req.SetAsCurrent))
+			handleMPRISError(w, addTrack(busName, req.Uri, req.AfterTrack, req.SetAsCurrent))
 		})(w, r)
 	})
 }
