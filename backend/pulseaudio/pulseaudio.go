@@ -156,6 +156,38 @@ func (pa *PulseAudioBackend) ServerInfo() (*ServerInfo, error) {
 	return nil, &NotFoundError{Resource: "sink", Name: "default"}
 }
 
+func (pa *PulseAudioBackend) Status() (*Status, error) {
+	clients, err := pa.ListClients()
+	if err != nil {
+		return nil, err
+	}
+	outputs, err := pa.ListOutputs()
+	if err != nil {
+		return nil, err
+	}
+	status := &Status{
+		Kind:    pa.kind,
+		Clients: clients,
+		Outputs: outputs,
+	}
+	if pa.ProcessingEnabled() {
+		if status.Processing, err = pa.ListProcessing(); err != nil {
+			return nil, err
+		}
+	}
+	return status, nil
+}
+
+func (pa *PulseAudioBackend) StatusUpdatedAt() time.Time {
+	updated := pa.CacheUpdatedAt()
+	for _, t := range []time.Time{pa.OutputCacheUpdatedAt(), pa.ProcessingUpdatedAt()} {
+		if t.After(updated) {
+			updated = t
+		}
+	}
+	return updated
+}
+
 func (pa *PulseAudioBackend) ListClients() ([]AudioClient, error) {
 	// Check the cache
 	if cached := pa.cache.Load(); cached != nil {
