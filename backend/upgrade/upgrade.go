@@ -157,7 +157,7 @@ func (u *UpgradeBackend) CheckNow() error {
 		return ErrUnitNotConfigured
 	}
 	logger.Info("[upgrade] triggering check unit %s", u.checkUnit)
-	return u.systemd.StartService(u.checkUnit, systemd.ScopeUser)
+	return u.systemd.StartUserUnit(u.checkUnit)
 }
 
 // StartUpgrade triggers the upgrade unit without blocking; the run verdict

@@ -88,7 +88,7 @@ type StatusResponse struct {
 // to trigger the check/upgrade units and read one unit's state on resume.
 // *systemd.SystemdBackend satisfies it; tests supply a fake.
 type systemdControl interface {
-	StartService(name string, scope systemd.UnitScope) error
+	StartUserUnit(name string) error
 	TriggerUserUnit(name string) error
 	RefreshService(name string, scope systemd.UnitScope) (*systemd.Service, error)
 }
