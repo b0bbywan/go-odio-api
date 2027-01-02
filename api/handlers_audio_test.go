@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -322,6 +323,226 @@ func TestWithSink(t *testing.T) {
 				if !strings.Contains(body, tt.wantBodyMatch) {
 					t.Errorf("body = %q, want to contain %q", body, tt.wantBodyMatch)
 				}
+			}
+		})
+	}
+}
+
+func TestWithSinkAction(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "applied", want: http.StatusAccepted},
+		{name: "sink not found", err: &pulseaudio.NotFoundError{Resource: "client", Name: "speakers"}, want: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			handler := withSinkAction(func(sink string) error {
+				got = append(got, sink)
+				return tt.err
+			})
+
+			req := httptest.NewRequest("POST", "/audio/clients/speakers/mute", nil)
+			req.SetPathValue("sink", "speakers")
+			w := httptest.NewRecorder()
+
+			handler(w, req)
+
+			if want := []string{"speakers"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithOutputAction(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "applied", want: http.StatusAccepted},
+		{name: "output not found", err: &pulseaudio.NotFoundError{Resource: "sink", Name: "speakers"}, want: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			handler := withOutputAction(func(output string) error {
+				got = append(got, output)
+				return tt.err
+			})
+
+			req := httptest.NewRequest("POST", "/audio/outputs/speakers/mute", nil)
+			req.SetPathValue("output", "speakers")
+			w := httptest.NewRecorder()
+
+			handler(w, req)
+
+			if want := []string{"speakers"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestMuteMasterHandler(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "applied", want: http.StatusAccepted},
+		{name: "not connected", err: &pulseaudio.NotReadyError{Message: "not ready"}, want: http.StatusServiceUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			handler := MuteMasterHandler(func() error {
+				calls++
+				return tt.err
+			})
+			w := httptest.NewRecorder()
+
+			handler(w, httptest.NewRequest("POST", "/audio/server/mute", nil))
+
+			if calls != 1 {
+				t.Errorf("calls = %d, want 1", calls)
+			}
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetVolumeHandlers(t *testing.T) {
+	handlers := []struct {
+		name       string
+		newHandler func(record func(args ...any) error) http.HandlerFunc
+		wantArgs   []any
+	}{
+		{
+			name: "master",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetVolumeMasterHandler(func(volume float32) error {
+					return record(volume)
+				})
+			},
+			wantArgs: []any{float32(0.35)},
+		},
+		{
+			name: "client",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetVolumeClientHandler(func(sink string, volume float32) error {
+					return record(sink, volume)
+				})
+			},
+			wantArgs: []any{"firefox", float32(0.35)},
+		},
+		{
+			name: "output",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetVolumeOutputHandler(func(output string, volume float32) error {
+					return record(output, volume)
+				})
+			},
+			wantArgs: []any{"speakers", float32(0.35)},
+		},
+	}
+
+	for _, h := range handlers {
+		tests := []struct {
+			name      string
+			body      string
+			err       error
+			wantCode  int
+			wantCalls [][]any
+		}{
+			{name: "valid volume", body: `{"volume":0.35}`, wantCode: http.StatusAccepted, wantCalls: [][]any{h.wantArgs}},
+			{name: "not found", body: `{"volume":0.35}`, err: &pulseaudio.NotFoundError{Resource: "sink", Name: "speakers"}, wantCode: http.StatusNotFound, wantCalls: [][]any{h.wantArgs}},
+			{name: "volume above 1", body: `{"volume":1.01}`, wantCode: http.StatusBadRequest},
+			{name: "volume below 0", body: `{"volume":-0.01}`, wantCode: http.StatusBadRequest},
+		}
+		for _, tt := range tests {
+			t.Run(h.name+"/"+tt.name, func(t *testing.T) {
+				var calls [][]any
+				handler := h.newHandler(func(args ...any) error {
+					calls = append(calls, args)
+					return tt.err
+				})
+
+				req := httptest.NewRequest("POST", "/", strings.NewReader(tt.body))
+				req.Header.Set("Content-Type", "application/json")
+				req.SetPathValue("sink", "firefox")
+				req.SetPathValue("output", "speakers")
+				w := httptest.NewRecorder()
+
+				handler(w, req)
+
+				if w.Code != tt.wantCode {
+					t.Errorf("status = %d, want %d", w.Code, tt.wantCode)
+				}
+				if !reflect.DeepEqual(calls, tt.wantCalls) {
+					t.Errorf("calls = %#v, want %#v", calls, tt.wantCalls)
+				}
+			})
+		}
+	}
+}
+
+func TestCookieHandler(t *testing.T) {
+	tests := []struct {
+		name            string
+		data            []byte
+		err             error
+		wantCode        int
+		wantBody        string
+		wantContentType string
+		wantDisposition string
+	}{
+		{
+			name:            "serves the cookie as an attachment",
+			data:            []byte{0x00, 0xff, 0x10, 'c'},
+			wantCode:        http.StatusOK,
+			wantBody:        "\x00\xff\x10c",
+			wantContentType: "application/octet-stream",
+			wantDisposition: `attachment; filename="cookie"`,
+		},
+		{
+			name:            "disabled returns 403",
+			err:             &pulseaudio.DisabledError{Feature: "cookie"},
+			wantCode:        http.StatusForbidden,
+			wantBody:        "cookie is disabled\n",
+			wantContentType: "text/plain; charset=utf-8",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := CookieHandler(func() ([]byte, error) { return tt.data, tt.err })
+			w := httptest.NewRecorder()
+
+			handler(w, httptest.NewRequest("GET", "/audio/cookie", nil))
+
+			if w.Code != tt.wantCode {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantCode)
+			}
+			if got := w.Body.String(); got != tt.wantBody {
+				t.Errorf("body = %q, want %q", got, tt.wantBody)
+			}
+			if got := w.Header().Get("Content-Type"); got != tt.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", got, tt.wantContentType)
+			}
+			if got := w.Header().Get("Content-Disposition"); got != tt.wantDisposition {
+				t.Errorf("Content-Disposition = %q, want %q", got, tt.wantDisposition)
 			}
 		})
 	}

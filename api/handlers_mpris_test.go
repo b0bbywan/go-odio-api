@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -367,5 +368,181 @@ func TestWithPlayer(t *testing.T) {
 				t.Errorf("busName = %q, want %q", receivedBusName, tt.busName)
 			}
 		})
+	}
+}
+
+func TestWithPlayerAction(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "applied", want: http.StatusAccepted},
+		{name: "player not found", err: &mpris.PlayerNotFoundError{BusName: "org.mpris.MediaPlayer2.mpd"}, want: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			handler := withPlayerAction(func(busName string) error {
+				got = append(got, busName)
+				return tt.err
+			})
+
+			req := httptest.NewRequest("POST", "/players/org.mpris.MediaPlayer2.mpd/play", nil)
+			req.SetPathValue("player", "org.mpris.MediaPlayer2.mpd")
+			w := httptest.NewRecorder()
+
+			handler(w, req)
+
+			if want := []string{"org.mpris.MediaPlayer2.mpd"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithTrackAction(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "applied", want: http.StatusAccepted},
+		{name: "tracklist unsupported", err: &mpris.TracklistUnsupportedError{BusName: "org.mpris.MediaPlayer2.mpd"}, want: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got [][2]string
+			handler := withTrackAction(func(busName, trackRef string) error {
+				got = append(got, [2]string{busName, trackRef})
+				return tt.err
+			})
+
+			req := httptest.NewRequest("POST", "/players/org.mpris.MediaPlayer2.mpd/tracklist/goto/7", nil)
+			req.SetPathValue("player", "org.mpris.MediaPlayer2.mpd")
+			req.SetPathValue("trackid", "7")
+			w := httptest.NewRecorder()
+
+			handler(w, req)
+
+			if want := [][2]string{{"org.mpris.MediaPlayer2.mpd", "7"}}; !reflect.DeepEqual(got, want) {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlayerBodyHandlers(t *testing.T) {
+	const busName = "org.mpris.MediaPlayer2.mpd"
+
+	handlers := []struct {
+		name       string
+		newHandler func(record func(args ...any) error) http.HandlerFunc
+		body       string
+		wantArgs   []any
+	}{
+		{
+			name: "seek",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SeekHandler(func(busName string, offset int64) error {
+					return record(busName, offset)
+				})
+			},
+			body:     `{"offset":-5000000}`,
+			wantArgs: []any{busName, int64(-5000000)},
+		},
+		{
+			name: "position",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetPositionHandler(func(busName, trackID string, position int64) error {
+					return record(busName, trackID, position)
+				})
+			},
+			body:     `{"track_id":"/org/mpris/MediaPlayer2/Track/7","position":42000000}`,
+			wantArgs: []any{busName, "/org/mpris/MediaPlayer2/Track/7", int64(42000000)},
+		},
+		{
+			name: "volume",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetVolumeHandler(func(busName string, volume float64) error {
+					return record(busName, volume)
+				})
+			},
+			body:     `{"volume":0.35}`,
+			wantArgs: []any{busName, 0.35},
+		},
+		{
+			name: "loop",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetLoopHandler(func(busName string, status mpris.LoopStatus) error {
+					return record(busName, status)
+				})
+			},
+			body:     `{"loop":"Playlist"}`,
+			wantArgs: []any{busName, mpris.LoopPlaylist},
+		},
+		{
+			name: "shuffle",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return SetShuffleHandler(func(busName string, shuffle bool) error {
+					return record(busName, shuffle)
+				})
+			},
+			body:     `{"shuffle":true}`,
+			wantArgs: []any{busName, true},
+		},
+		{
+			name: "add track",
+			newHandler: func(record func(args ...any) error) http.HandlerFunc {
+				return AddTrackHandler(func(busName, uri, afterTrack string, setAsCurrent bool) error {
+					return record(busName, uri, afterTrack, setAsCurrent)
+				})
+			},
+			body:     `{"uri":"file:///music/a.flac","after_track":"/org/mpris/MediaPlayer2/Track/7","set_as_current":true}`,
+			wantArgs: []any{busName, "file:///music/a.flac", "/org/mpris/MediaPlayer2/Track/7", true},
+		},
+	}
+
+	for _, h := range handlers {
+		tests := []struct {
+			name      string
+			body      string
+			err       error
+			wantCode  int
+			wantCalls [][]any
+		}{
+			{name: "valid body", body: h.body, wantCode: http.StatusAccepted, wantCalls: [][]any{h.wantArgs}},
+			{name: "player not found", body: h.body, err: &mpris.PlayerNotFoundError{BusName: busName}, wantCode: http.StatusNotFound, wantCalls: [][]any{h.wantArgs}},
+			{name: "invalid JSON", body: `{`, wantCode: http.StatusBadRequest},
+		}
+		for _, tt := range tests {
+			t.Run(h.name+"/"+tt.name, func(t *testing.T) {
+				var calls [][]any
+				handler := h.newHandler(func(args ...any) error {
+					calls = append(calls, args)
+					return tt.err
+				})
+
+				req := httptest.NewRequest("POST", "/", strings.NewReader(tt.body))
+				req.Header.Set("Content-Type", "application/json")
+				req.SetPathValue("player", busName)
+				w := httptest.NewRecorder()
+
+				handler(w, req)
+
+				if w.Code != tt.wantCode {
+					t.Errorf("status = %d, want %d", w.Code, tt.wantCode)
+				}
+				if !reflect.DeepEqual(calls, tt.wantCalls) {
+					t.Errorf("calls = %#v, want %#v", calls, tt.wantCalls)
+				}
+			})
+		}
 	}
 }
