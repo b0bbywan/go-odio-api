@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"slices"
 
 	"github.com/b0bbywan/go-odio-api/backend/action"
 	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
@@ -31,6 +32,11 @@ type Backend struct {
 
 	// Shared by the D-Bus backends, closed after them.
 	buses dbusx.Buses
+}
+
+type lifecycle interface {
+	Start() error
+	Close()
 }
 
 func New(
@@ -101,84 +107,50 @@ func (b *Backend) Broadcaster() *Broadcaster {
 	return b.broadcaster
 }
 
-func (b *Backend) Start() error {
+// enabled lists the enabled backends in start order; Close runs it backwards.
+func (b *Backend) enabled() []lifecycle {
+	var list []lifecycle
 	if b.Bluetooth != nil {
-		if err := b.Bluetooth.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Bluetooth)
 	}
-
 	if b.Login1 != nil {
-		if err := b.Login1.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Login1)
 	}
-
 	if b.MPRIS != nil {
-		if err := b.MPRIS.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.MPRIS)
 	}
-
 	if b.Pulse != nil {
-		if err := b.Pulse.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Pulse)
 	}
-
 	if b.Systemd != nil {
-		if err := b.Systemd.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Systemd)
 	}
-
 	// A key can reach the other backends as soon as Input reads devices, so it
 	// starts once they are all up.
 	if b.Input != nil {
-		if err := b.Input.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Input)
 	}
-
 	if b.Upgrade != nil {
-		if err := b.Upgrade.Start(); err != nil {
-			return err
-		}
+		list = append(list, b.Upgrade)
 	}
-
 	if b.Zeroconf != nil {
-		if err := b.Zeroconf.Start(); err != nil {
+		list = append(list, b.Zeroconf)
+	}
+	return list
+}
+
+func (b *Backend) Start() error {
+	for _, be := range b.enabled() {
+		if err := be.Start(); err != nil {
 			return err
 		}
 	}
-
 	return nil
 }
 
 func (b *Backend) Close() {
-	if b.Bluetooth != nil {
-		b.Bluetooth.Close()
-	}
-	if b.Input != nil {
-		b.Input.Close()
-	}
-	if b.Login1 != nil {
-		b.Login1.Close()
-	}
-	if b.MPRIS != nil {
-		b.MPRIS.Close()
-	}
-	if b.Pulse != nil {
-		b.Pulse.Close()
-	}
-	if b.Systemd != nil {
-		b.Systemd.Close()
-	}
-	if b.Upgrade != nil {
-		b.Upgrade.Close()
-	}
-	if b.Zeroconf != nil {
-		b.Zeroconf.Close()
+	for _, be := range slices.Backward(b.enabled()) {
+		be.Close()
 	}
 	if err := b.buses.Close(); err != nil {
 		logger.Warn("[backend] failed to close D-Bus connections: %v", err)

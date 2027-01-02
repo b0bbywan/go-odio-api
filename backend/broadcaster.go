@@ -78,30 +78,18 @@ func (b *Broadcaster) run(ctx context.Context, upstream <-chan events.Event) {
 	}
 }
 
+type eventSource interface {
+	Events() <-chan events.Event
+}
+
 // newBroadcasterFromBackend wires all enabled sub-backend event channels into
 // a single Broadcaster. Called once by Backend.New().
 func newBroadcasterFromBackend(ctx context.Context, b *Backend) *Broadcaster {
 	var srcs []<-chan events.Event
-	if b.Bluetooth != nil {
-		srcs = append(srcs, b.Bluetooth.Events())
-	}
-	if b.Input != nil {
-		srcs = append(srcs, b.Input.Events())
-	}
-	if b.Login1 != nil {
-		srcs = append(srcs, b.Login1.Events())
-	}
-	if b.MPRIS != nil {
-		srcs = append(srcs, b.MPRIS.Events())
-	}
-	if b.Pulse != nil {
-		srcs = append(srcs, b.Pulse.Events())
-	}
-	if b.Systemd != nil {
-		srcs = append(srcs, b.Systemd.Events())
-	}
-	if b.Upgrade != nil {
-		srcs = append(srcs, b.Upgrade.Events())
+	for _, be := range b.enabled() {
+		if src, ok := be.(eventSource); ok {
+			srcs = append(srcs, src.Events())
+		}
 	}
 	return NewBroadcaster(ctx, fanIn(ctx, srcs...))
 }
