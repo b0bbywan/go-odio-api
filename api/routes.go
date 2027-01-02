@@ -99,7 +99,7 @@ func (s *Server) registerLogin1Routes(b *login1.Login1Backend) {
 func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 	s.mux.HandleFunc(
 		"GET /audio",
-		AudioHandler(b),
+		listHandler(b.Status, b.StatusUpdatedAt),
 	)
 	s.mux.HandleFunc(
 		"GET /audio/cookie",
