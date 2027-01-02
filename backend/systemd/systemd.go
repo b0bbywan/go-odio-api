@@ -146,14 +146,14 @@ func (b *SystemdBackend) canExecute(name string, scope UnitScope) error {
 	return nil
 }
 
-// Execute runs a mutating action on a systemd unit.
+// execute runs a mutating action on a systemd unit.
 //
 // SECURITY: All mutating actions are intentionally executed using the *user*
 // systemd manager only. The system manager is strictly read-only
 // in this backend and can not be used as is for start/stop/enable operations.
 // This provides a structural safety guarantee, even in case of permission
 // check regressions or future refactors.
-func (s *SystemdBackend) Execute(
+func (s *SystemdBackend) execute(
 	name string,
 	scope UnitScope,
 	action unitActionFunc,
@@ -167,6 +167,14 @@ func (s *SystemdBackend) Execute(
 	}
 
 	return nil
+}
+
+// Execute serves the API, to which an internal unit doesn't exist.
+func (s *SystemdBackend) Execute(name string, scope UnitScope, action unitActionFunc) error {
+	if s.configured(name, scope).Internal {
+		return &UnknownUnitError{Unit: name}
+	}
+	return s.execute(name, scope, action)
 }
 
 func (s *SystemdBackend) ListServices() ([]Service, error) {
@@ -397,19 +405,19 @@ func (s *SystemdBackend) StartService(name string, scope UnitScope) error {
 // observe the run through service.updated events instead (see the upgrade
 // backend). User scope only.
 func (s *SystemdBackend) TriggerUserUnit(name string) error {
-	return s.Execute(name, ScopeUser, (*manager).trigger)
+	return s.execute(name, ScopeUser, (*manager).trigger)
 }
 
 func (s *SystemdBackend) StartUserUnit(name string) error {
-	return s.Execute(name, ScopeUser, (*manager).start)
+	return s.execute(name, ScopeUser, (*manager).start)
 }
 
 func (s *SystemdBackend) StopUserUnit(name string) error {
-	return s.Execute(name, ScopeUser, (*manager).stop)
+	return s.execute(name, ScopeUser, (*manager).stop)
 }
 
 func (s *SystemdBackend) RestartUserUnit(name string) error {
-	return s.Execute(name, ScopeUser, (*manager).restart)
+	return s.execute(name, ScopeUser, (*manager).restart)
 }
 
 func (s *SystemdBackend) StopService(name string, scope UnitScope) error {
