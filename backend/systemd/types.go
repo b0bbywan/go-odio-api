@@ -127,3 +127,11 @@ type PermissionUserError struct {
 func (e *PermissionUserError) Error() string {
 	return "cannot act on unmanaged user unit: " + e.Unit
 }
+
+type UnknownUnitError struct {
+	Unit string
+}
+
+func (e *UnknownUnitError) Error() string {
+	return "unknown unit"
+}
