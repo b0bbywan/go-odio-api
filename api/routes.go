@@ -205,47 +205,47 @@ func (s *Server) registerMPRISRoutes(b *mpris.MPRISBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/play",
-		PlayHandler(b),
+		withPlayerAction(b.Play),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/pause",
-		PauseHandler(b),
+		withPlayerAction(b.Pause),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/play_pause",
-		PlayPauseHandler(b),
+		withPlayerAction(b.PlayPause),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/stop",
-		StopHandler(b),
+		withPlayerAction(b.Stop),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/next",
-		NextHandler(b),
+		withPlayerAction(b.Next),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/previous",
-		PreviousHandler(b),
+		withPlayerAction(b.Previous),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/seek",
-		SeekHandler(b),
+		SeekHandler(b.Seek),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/position",
-		SetPositionHandler(b),
+		SetPositionHandler(b.SetPosition),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/volume",
-		SetVolumeHandler(b),
+		SetVolumeHandler(b.SetVolume),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/loop",
-		SetLoopHandler(b),
+		SetLoopHandler(b.SetLoopStatus),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/shuffle",
-		SetShuffleHandler(b),
+		SetShuffleHandler(b.SetShuffle),
 	)
 	s.mux.HandleFunc(
 		"GET /players/{player}/tracklist",
@@ -253,14 +253,14 @@ func (s *Server) registerMPRISRoutes(b *mpris.MPRISBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/tracklist/goto/{trackid}",
-		GoToHandler(b),
+		withTrackAction(b.GoTo),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/tracklist/add",
-		AddTrackHandler(b),
+		AddTrackHandler(b.AddTrack),
 	)
 	s.mux.HandleFunc(
 		"POST /players/{player}/tracklist/remove/{trackid}",
-		RemoveTrackHandler(b),
+		withTrackAction(b.RemoveTrack),
 	)
 }
