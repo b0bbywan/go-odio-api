@@ -28,12 +28,17 @@ func handleSystemdError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	var unknownErr *systemd.UnknownUnitError
+	if errors.As(err, &unknownErr) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
 	// All other errors are internal server errors
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func withService(
-	sd *systemd.SystemdBackend,
 	fn func(string, systemd.UnitScope) error,
 ) http.HandlerFunc {
 
@@ -47,11 +52,6 @@ func withService(
 		unit := r.PathValue("unit")
 		if unit == "" {
 			http.Error(w, "missing unit name", http.StatusNotFound)
-			return
-		}
-
-		if sd.IsInternal(unit, scope) {
-			http.Error(w, "unknown unit", http.StatusNotFound)
 			return
 		}
 
