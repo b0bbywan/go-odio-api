@@ -2,10 +2,13 @@ package pulseaudio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/jfreymuth/pulse/proto"
 )
@@ -578,6 +581,139 @@ func TestServerInfoFromCache(t *testing.T) {
 	})
 }
 
+func TestStatus(t *testing.T) {
+	clients := []AudioClient{{ID: 1, Name: "Firefox", Volume: 0.8}, {ID: 2, Name: "Spotify", Volume: 0.5, Muted: true}}
+	outputs := []AudioOutput{{Index: 10, Name: hwSink, Volume: 0.7, Default: true}}
+
+	t.Run("processing disabled", func(t *testing.T) {
+		pa := &PulseAudioBackend{kind: ServerPipeWire}
+		pa.cache.Store(clients)
+		pa.outputCache.Store(outputs)
+
+		got, err := pa.Status()
+		if err != nil {
+			t.Fatalf("Status error: %v", err)
+		}
+		if want := (&Status{Kind: ServerPipeWire, Clients: clients, Outputs: outputs}); !reflect.DeepEqual(got, want) {
+			t.Errorf("Status = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("processing enabled", func(t *testing.T) {
+		pa := &PulseAudioBackend{kind: ServerPulse}
+		pa.cache.Store(clients)
+		pa.outputCache.Store(outputs)
+		pa.processing = newTestProcessing(t, newFakeServer(hwSink), true, false)
+		reconcile(t, pa.processing, ServerPulse)
+
+		got, err := pa.Status()
+		if err != nil {
+			t.Fatalf("Status error: %v", err)
+		}
+		want := &Status{
+			Kind:       ServerPulse,
+			Clients:    clients,
+			Outputs:    outputs,
+			Processing: []ProcessingFeature{{Name: featureMono, State: stateActive}, {Name: featureNetworkSink, State: stateDisabled}},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Status = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("outputs not ready", func(t *testing.T) {
+		pa := &PulseAudioBackend{kind: ServerPipeWire}
+		pa.cache.Store(clients)
+
+		var notReady *NotReadyError
+		if got, err := pa.Status(); got != nil || !errors.As(err, &notReady) {
+			t.Errorf("Status = %+v, %v; want nil, NotReadyError", got, err)
+		}
+	})
+}
+
+func TestStatus_JSON(t *testing.T) {
+	tests := []struct {
+		name       string
+		processing *processing
+		want       string
+	}{
+		{
+			name: "processing disabled",
+			want: `{"kind":"pipewire","clients":[],"outputs":[]}`,
+		},
+		{
+			name:       "processing not reconciled yet",
+			processing: newTestProcessing(t, newFakeServer(hwSink), false, false),
+			want:       `{"kind":"pipewire","clients":[],"outputs":[],"processing":[]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pa := &PulseAudioBackend{kind: ServerPipeWire, processing: tt.processing}
+			pa.cache.Store([]AudioClient{})
+			pa.outputCache.Store([]AudioOutput{})
+
+			status, err := pa.Status()
+			if err != nil {
+				t.Fatalf("Status error: %v", err)
+			}
+			got, err := json.Marshal(status)
+			if err != nil {
+				t.Fatalf("Marshal error: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("JSON = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStatusUpdatedAt(t *testing.T) {
+	storeClients := func(pa *PulseAudioBackend) time.Time {
+		pa.cache.Store([]AudioClient{})
+		return pa.CacheUpdatedAt()
+	}
+	storeOutputs := func(pa *PulseAudioBackend) time.Time {
+		pa.outputCache.Store([]AudioOutput{})
+		return pa.OutputCacheUpdatedAt()
+	}
+	storeProcessing := func(pa *PulseAudioBackend) time.Time {
+		pa.processing.state.Store([]ProcessingFeature{})
+		return pa.ProcessingUpdatedAt()
+	}
+
+	tests := []struct {
+		name       string
+		processing *processing
+		stores     []func(*PulseAudioBackend) time.Time
+	}{
+		{name: "nothing stored"},
+		{name: "processing disabled", stores: []func(*PulseAudioBackend) time.Time{storeClients, storeOutputs}},
+		{name: "clients last", processing: &processing{}, stores: []func(*PulseAudioBackend) time.Time{storeProcessing, storeOutputs, storeClients}},
+		{name: "outputs last", processing: &processing{}, stores: []func(*PulseAudioBackend) time.Time{storeClients, storeProcessing, storeOutputs}},
+		{name: "processing last", processing: &processing{}, stores: []func(*PulseAudioBackend) time.Time{storeOutputs, storeClients, storeProcessing}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pa := &PulseAudioBackend{processing: tt.processing}
+			var want time.Time
+			for _, store := range tt.stores {
+				time.Sleep(time.Millisecond)
+				updated := store(pa)
+				if !updated.After(want) {
+					t.Fatalf("store at %v, not after the previous one at %v", updated, want)
+				}
+				want = updated
+			}
+
+			if got := pa.StatusUpdatedAt(); !got.Equal(want) {
+				t.Errorf("StatusUpdatedAt = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // Before the first connection (or after a drop) a call answers NotReady, which
 // the API maps to 503, instead of dereferencing a nil client.
 func TestNotConnectedIsNotReady(t *testing.T) {
@@ -585,6 +721,7 @@ func TestNotConnectedIsNotReady(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"ListClients": func() error { _, err := pa.ListClients(); return err },
 		"ListOutputs": func() error { _, err := pa.ListOutputs(); return err },
+		"Status":      func() error { _, err := pa.Status(); return err },
 	} {
 		var notReady *NotReadyError
 		if err := call(); !errors.As(err, &notReady) {

@@ -46,6 +46,13 @@ type ServerInfo struct {
 	Muted       bool            `json:"muted"`
 }
 
+type Status struct {
+	Kind       AudioServerKind     `json:"kind"`
+	Clients    []AudioClient       `json:"clients"`
+	Outputs    []AudioOutput       `json:"outputs"`
+	Processing []ProcessingFeature `json:"processing,omitzero"`
+}
+
 type AudioOutput struct {
 	Index       uint32            `json:"id"`
 	Name        string            `json:"name"`
