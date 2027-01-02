@@ -2,10 +2,19 @@ package backend
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"slices"
 	"testing"
 
+	"github.com/b0bbywan/go-odio-api/backend/bluetooth"
+	"github.com/b0bbywan/go-odio-api/backend/input"
 	"github.com/b0bbywan/go-odio-api/backend/login1"
+	"github.com/b0bbywan/go-odio-api/backend/mpris"
+	"github.com/b0bbywan/go-odio-api/backend/pulseaudio"
+	"github.com/b0bbywan/go-odio-api/backend/systemd"
+	"github.com/b0bbywan/go-odio-api/backend/upgrade"
+	"github.com/b0bbywan/go-odio-api/backend/zeroconf"
 	"github.com/b0bbywan/go-odio-api/config"
 )
 
@@ -203,6 +212,82 @@ func TestBackendCloseWithNilBackends(t *testing.T) {
 
 	// Should not panic
 	backend.Close()
+}
+
+func fullBackend() *Backend {
+	return &Backend{
+		Bluetooth: &bluetooth.BluetoothBackend{},
+		Input:     &input.InputBackend{},
+		Login1:    &login1.Login1Backend{},
+		MPRIS:     &mpris.MPRISBackend{},
+		Pulse:     &pulseaudio.PulseAudioBackend{},
+		Systemd:   &systemd.SystemdBackend{},
+		Upgrade:   &upgrade.UpgradeBackend{},
+		Zeroconf:  &zeroconf.ZeroConfBackend{},
+	}
+}
+
+func kinds(list []lifecycle) []string {
+	out := make([]string, len(list))
+	for i, be := range list {
+		out[i] = fmt.Sprintf("%T", be)
+	}
+	return out
+}
+
+func TestEnabled(t *testing.T) {
+	full := fullBackend()
+
+	tests := []struct {
+		name    string
+		backend *Backend
+		want    []lifecycle
+	}{
+		{
+			name:    "all enabled, in start order",
+			backend: full,
+			want: []lifecycle{
+				full.Bluetooth, full.Login1, full.MPRIS, full.Pulse, full.Systemd,
+				full.Input, full.Upgrade, full.Zeroconf,
+			},
+		},
+		{
+			name:    "disabled backends are left out",
+			backend: &Backend{Input: full.Input, Systemd: full.Systemd, Zeroconf: full.Zeroconf},
+			want:    []lifecycle{full.Systemd, full.Input, full.Zeroconf},
+		},
+		{
+			name:    "none enabled",
+			backend: &Backend{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.backend.enabled(); !slices.Equal(got, tt.want) {
+				t.Errorf("enabled() = %v, want %v", kinds(got), kinds(tt.want))
+			}
+		})
+	}
+}
+
+// The broadcaster only finds a backend's events through this interface.
+func TestEventSources(t *testing.T) {
+	full := fullBackend()
+
+	for be, want := range map[lifecycle]bool{
+		full.Bluetooth: true,
+		full.Input:     true,
+		full.Login1:    true,
+		full.MPRIS:     true,
+		full.Pulse:     true,
+		full.Systemd:   true,
+		full.Upgrade:   true,
+		full.Zeroconf:  false,
+	} {
+		if _, ok := be.(eventSource); ok != want {
+			t.Errorf("%T is an event source = %v, want %v", be, ok, want)
+		}
+	}
 }
 
 // --- Tests Login1 ---
