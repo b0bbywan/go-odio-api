@@ -74,54 +74,47 @@ func handleAudioError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-func MuteClientHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
-	return withSink(pa, func(w http.ResponseWriter, r *http.Request, sink string) {
-		handleAudioError(w, pa.ToggleMute(sink))
+func withSinkAction(action func(sink string) error) http.HandlerFunc {
+	return withSink(func(w http.ResponseWriter, r *http.Request, sink string) {
+		handleAudioError(w, action(sink))
 	})
 }
 
-func MuteMasterHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+func MuteMasterHandler(toggleMute func() error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		handleAudioError(w, pa.ToggleMuteMaster())
+		handleAudioError(w, toggleMute())
 	}
 }
 
-func SetVolumeClientHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
-	return withSink(pa, func(w http.ResponseWriter, r *http.Request, sink string) {
+func SetVolumeClientHandler(setVolume func(sink string, volume float32) error) http.HandlerFunc {
+	return withSink(func(w http.ResponseWriter, r *http.Request, sink string) {
 		withBody(validateVolume, func(w http.ResponseWriter, r *http.Request, req *setVolumeRequest) {
-			handleAudioError(w, pa.SetVolume(sink, req.Volume))
+			handleAudioError(w, setVolume(sink, req.Volume))
 		})(w, r)
 	})
 }
 
-func SetVolumeMasterHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+func SetVolumeMasterHandler(setVolume func(volume float32) error) http.HandlerFunc {
 	return withBody(validateVolume, func(w http.ResponseWriter, r *http.Request, req *setVolumeRequest) {
-		handleAudioError(w, pa.SetVolumeMaster(req.Volume))
+		handleAudioError(w, setVolume(req.Volume))
 	})
 }
 
-func SetDefaultOutputHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
-	return withOutput(pa, func(w http.ResponseWriter, r *http.Request, output string) {
-		handleAudioError(w, pa.SetDefaultOutput(output))
+func withOutputAction(action func(output string) error) http.HandlerFunc {
+	return withOutput(func(w http.ResponseWriter, r *http.Request, output string) {
+		handleAudioError(w, action(output))
 	})
 }
 
-func MuteOutputHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
-	return withOutput(pa, func(w http.ResponseWriter, r *http.Request, output string) {
-		handleAudioError(w, pa.ToggleMuteOutput(output))
-	})
-}
-
-func SetVolumeOutputHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
-	return withOutput(pa, func(w http.ResponseWriter, r *http.Request, output string) {
+func SetVolumeOutputHandler(setVolume func(output string, volume float32) error) http.HandlerFunc {
+	return withOutput(func(w http.ResponseWriter, r *http.Request, output string) {
 		withBody(validateVolume, func(w http.ResponseWriter, r *http.Request, req *setVolumeRequest) {
-			handleAudioError(w, pa.SetVolumeOutput(output, req.Volume))
+			handleAudioError(w, setVolume(output, req.Volume))
 		})(w, r)
 	})
 }
 
 func withOutput(
-	pa *pulseaudio.PulseAudioBackend,
 	fn func(w http.ResponseWriter, r *http.Request, output string),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -140,9 +133,9 @@ func withProcessing(action func(feature string) error) http.HandlerFunc {
 	}
 }
 
-func CookieHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
+func CookieHandler(cookie func() ([]byte, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		data, err := pa.Cookie()
+		data, err := cookie()
 		if err != nil {
 			handleAudioError(w, err)
 			return
@@ -156,7 +149,6 @@ func CookieHandler(pa *pulseaudio.PulseAudioBackend) http.HandlerFunc {
 }
 
 func withSink(
-	pa *pulseaudio.PulseAudioBackend,
 	fn func(w http.ResponseWriter, r *http.Request, sink string),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
