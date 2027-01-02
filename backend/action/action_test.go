@@ -5,8 +5,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/b0bbywan/go-odio-api/backend/systemd"
 )
 
 type fakePlayers struct {
@@ -41,19 +39,13 @@ func (f *fakePower) PowerOff() error { f.calls = append(f.calls, "poweroff"); re
 
 type fakeServices struct{ calls []string }
 
-func (f *fakeServices) record(op, name string, scope systemd.UnitScope) error {
-	f.calls = append(f.calls, op+" "+name+" "+string(scope))
+func (f *fakeServices) record(op, name string) error {
+	f.calls = append(f.calls, op+" "+name)
 	return nil
 }
-func (f *fakeServices) StartService(name string, scope systemd.UnitScope) error {
-	return f.record("start", name, scope)
-}
-func (f *fakeServices) StopService(name string, scope systemd.UnitScope) error {
-	return f.record("stop", name, scope)
-}
-func (f *fakeServices) RestartService(name string, scope systemd.UnitScope) error {
-	return f.record("restart", name, scope)
-}
+func (f *fakeServices) StartUserUnit(name string) error   { return f.record("start", name) }
+func (f *fakeServices) StopUserUnit(name string) error    { return f.record("stop", name) }
+func (f *fakeServices) RestartUserUnit(name string) error { return f.record("restart", name) }
 
 type fakeBluetooth struct{ calls []string }
 
@@ -106,7 +98,7 @@ func TestActions(t *testing.T) {
 	if want := []string{"poweroff", "reboot"}; !reflect.DeepEqual(power.calls, want) {
 		t.Errorf("power calls = %v, want %v", power.calls, want)
 	}
-	wantServices := []string{"start kodi.service user", "stop kodi.service user", "restart kodi.service user"}
+	wantServices := []string{"start kodi.service", "stop kodi.service", "restart kodi.service"}
 	if !reflect.DeepEqual(services.calls, wantServices) {
 		t.Errorf("service calls = %v, want %v", services.calls, wantServices)
 	}

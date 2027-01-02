@@ -79,9 +79,9 @@ type powerControl interface {
 }
 
 type serviceControl interface {
-	StartService(name string, scope systemd.UnitScope) error
-	StopService(name string, scope systemd.UnitScope) error
-	RestartService(name string, scope systemd.UnitScope) error
+	StartUserUnit(name string) error
+	StopUserUnit(name string) error
+	RestartUserUnit(name string) error
 }
 
 type bluetoothControl interface {
@@ -120,10 +120,10 @@ var powerActions = map[string]func(powerControl) error{
 	PowerReboot: powerControl.Reboot,
 }
 
-var serviceActions = map[string]func(s serviceControl, unit string, scope systemd.UnitScope) error{
-	ServiceStart:   serviceControl.StartService,
-	ServiceStop:    serviceControl.StopService,
-	ServiceRestart: serviceControl.RestartService,
+var serviceActions = map[string]func(s serviceControl, unit string) error{
+	ServiceStart:   serviceControl.StartUserUnit,
+	ServiceStop:    serviceControl.StopUserUnit,
+	ServiceRestart: serviceControl.RestartUserUnit,
 }
 
 var bluetoothActions = map[string]func(bluetoothControl) error{
@@ -246,7 +246,7 @@ func (t *Targets) serviceAction(name, unit string) (Action, error) {
 	case unit == "":
 		return Action{}, ErrNoUnit
 	}
-	return Action{Run: func() error { return do(t.services, unit, systemd.ScopeUser) }}, nil
+	return Action{Run: func() error { return do(t.services, unit) }}, nil
 }
 
 func (t *Targets) bluetoothAction(name string) (Action, error) {
