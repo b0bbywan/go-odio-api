@@ -232,7 +232,7 @@ func TestWithOutput(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			}
 
-			handler := withOutput(nil, nextFunc)
+			handler := withOutput(nextFunc)
 
 			req := httptest.NewRequest("POST", "/audio/outputs/"+tt.output+"/mute", nil)
 			req.SetPathValue("output", tt.output)
@@ -297,7 +297,7 @@ func TestWithSink(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			}
 
-			handler := withSink(nil, nextFunc)
+			handler := withSink(nextFunc)
 
 			req := httptest.NewRequest("POST", "/audio/sinks/"+tt.sink+"/mute", nil)
 			req.SetPathValue("sink", tt.sink)

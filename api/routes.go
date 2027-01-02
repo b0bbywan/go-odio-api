@@ -103,7 +103,7 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 	)
 	s.mux.HandleFunc(
 		"GET /audio/cookie",
-		CookieHandler(b),
+		CookieHandler(b.Cookie),
 	)
 	s.mux.HandleFunc(
 		"/audio/server",
@@ -113,11 +113,11 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /audio/server/mute",
-		MuteMasterHandler(b),
+		MuteMasterHandler(b.ToggleMuteMaster),
 	)
 	s.mux.HandleFunc(
 		"POST /audio/server/volume",
-		SetVolumeMasterHandler(b),
+		SetVolumeMasterHandler(b.SetVolumeMaster),
 	)
 	s.mux.HandleFunc(
 		"/audio/clients",
@@ -125,11 +125,11 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /audio/clients/{sink}/mute",
-		MuteClientHandler(b),
+		withSinkAction(b.ToggleMute),
 	)
 	s.mux.HandleFunc(
 		"POST /audio/clients/{sink}/volume",
-		SetVolumeClientHandler(b),
+		SetVolumeClientHandler(b.SetVolume),
 	)
 	s.mux.HandleFunc(
 		"/audio/outputs",
@@ -137,15 +137,15 @@ func (s *Server) registerPulseRoutes(b *pulseaudio.PulseAudioBackend) {
 	)
 	s.mux.HandleFunc(
 		"POST /audio/outputs/{output}/default",
-		SetDefaultOutputHandler(b),
+		withOutputAction(b.SetDefaultOutput),
 	)
 	s.mux.HandleFunc(
 		"POST /audio/outputs/{output}/mute",
-		MuteOutputHandler(b),
+		withOutputAction(b.ToggleMuteOutput),
 	)
 	s.mux.HandleFunc(
 		"POST /audio/outputs/{output}/volume",
-		SetVolumeOutputHandler(b),
+		SetVolumeOutputHandler(b.SetVolumeOutput),
 	)
 	if b.ProcessingEnabled() {
 		s.mux.HandleFunc(
